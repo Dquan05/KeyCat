@@ -1,5 +1,8 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { TbBrandGoogle } from 'react-icons/tb';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
+import { Button } from '../components/ui/Button';
+import { Input } from '../components/ui/Input';
 import { useT } from '../Locale';
 import {
   authMessage,
@@ -30,42 +33,133 @@ function Notice({
   );
 }
 
+function AuthSplitLayout({
+  title,
+  children,
+  footer,
+}: {
+  eyebrow?: string;
+  title: string;
+  children: ReactNode;
+  footer?: ReactNode;
+}) {
+  return (
+    <section className="kc-auth-split">
+      {/* Left 50%: Full-Bleed Illustration + Minimal Brand at Top-Left */}
+      <div className="kc-auth-brand">
+        <img
+          src="/brand/auth-bg.png"
+          alt=""
+          className="kc-auth-brand__bg"
+          aria-hidden="true"
+        />
+        <Link to="/" className="kc-auth-corner-brand" aria-label="KeyCat">
+          <img
+            src="/brand/logo-tron.png"
+            width="40"
+            height="40"
+            alt=""
+            className="kc-auth-corner-logo"
+          />
+          <span className="kc-auth-corner-name">
+            Key<span>Cat</span>
+          </span>
+        </Link>
+      </div>
+
+      {/* Right 50%: Clean Form Panel */}
+      <div className="kc-auth-panel">
+        <div className="kc-auth-card">
+          <h1>{title}</h1>
+          {children}
+          {footer && <div className="kc-auth-footer">{footer}</div>}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function GoogleQuickLoginButton() {
+  const t = useT();
+  return (
+    <>
+      <div className="kc-auth-divider">
+        <span>{t('authOrDivider')}</span>
+      </div>
+      <Button variant="outline" asChild className="kc-google-btn w-full">
+        <a href="/api/v1/auth/google">
+          <TbBrandGoogle size={19} aria-hidden="true" />
+          <span>{t('authContinueGmail')}</span>
+        </a>
+      </Button>
+    </>
+  );
+}
+
 export function LoginPage({ onLogin }: { onLogin: (user: Account) => void }) {
   const t = useT();
-  const [email, setEmail] = useState('');
+  const [params] = useSearchParams();
+  const oauthError = params.get('oauthError');
+  const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
+  const location = useLocation();
+
+  const displayError =
+    error ||
+    (oauthError === 'not_configured'
+      ? t('authGoogleNotConfigured')
+      : oauthError
+        ? t('authGoogleFailed')
+        : '');
+
   async function submit(event: FormEvent) {
     event.preventDefault();
     setError('');
     setLoading(true);
     try {
-      onLogin(await login(email, password));
-      navigate('/dashboard');
+      onLogin(await login(identifier, password));
+      const exploreReturn: unknown = location.state?.exploreReturn;
+      navigate(
+        typeof exploreReturn === 'string' &&
+          /^\/explore\/[a-z0-9-]+$/i.test(exploreReturn)
+          ? exploreReturn
+          : '/dashboard',
+      );
     } catch (reason) {
       setError(authMessage(reason));
     } finally {
       setLoading(false);
     }
   }
+
   return (
-    <section className="page narrow">
-      <p className="eyebrow">{t('account')}</p>
-      <h1>{t('login')}</h1>
-      <form onSubmit={submit}>
-        <label htmlFor="login-email">{t('email')}</label>
-        <input
+    <AuthSplitLayout
+      eyebrow={t('account')}
+      title={t('login')}
+      footer={
+        <>
+          <Link to="/register">{t('createAccount')}</Link>
+          <span>·</span>
+          <Link to="/forgot-password">{t('forgotPassword')}</Link>
+        </>
+      }
+    >
+      <form className="kc-auth-form" onSubmit={submit}>
+        <label htmlFor="login-email">{t('loginIdentifier')}</label>
+        <Input
           id="login-email"
-          type="email"
-          autoComplete="email"
+          type="text"
+          autoComplete="username"
+          placeholder={t('loginIdentifierPlaceholder')}
           required
-          value={email}
-          onChange={(event) => setEmail(event.target.value)}
+          value={identifier}
+          onChange={(event) => setIdentifier(event.target.value)}
         />
         <label htmlFor="login-password">{t('loginPassword')}</label>
-        <input
+        <Input
           id="login-password"
           type="password"
           autoComplete="current-password"
@@ -73,16 +167,13 @@ export function LoginPage({ onLogin }: { onLogin: (user: Account) => void }) {
           value={password}
           onChange={(event) => setPassword(event.target.value)}
         />
-        {error && <Notice message={error} error />}
-        <button type="submit" disabled={loading}>
+        {displayError && <Notice message={displayError} error />}
+        <Button type="submit" variant="accent" disabled={loading}>
           {loading ? t('loading') : t('login')}
-        </button>
+        </Button>
       </form>
-      <p>
-        <Link to="/register">{t('createAccount')}</Link> ·{' '}
-        <Link to="/forgot-password">{t('forgotPassword')}</Link>
-      </p>
-    </section>
+      <GoogleQuickLoginButton />
+    </AuthSplitLayout>
   );
 }
 
@@ -94,6 +185,7 @@ export function RegisterPage() {
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+
   async function submit(event: FormEvent) {
     event.preventDefault();
     setError('');
@@ -108,13 +200,16 @@ export function RegisterPage() {
       setLoading(false);
     }
   }
+
   return (
-    <section className="page narrow">
-      <p className="eyebrow">{t('accountNew')}</p>
-      <h1>{t('register')}</h1>
-      <form onSubmit={submit}>
+    <AuthSplitLayout
+      eyebrow={t('accountNew')}
+      title={t('register')}
+      footer={<Link to="/login">{t('haveAccount')}</Link>}
+    >
+      <form className="kc-auth-form" onSubmit={submit}>
         <label htmlFor="register-email">{t('email')}</label>
-        <input
+        <Input
           id="register-email"
           type="email"
           autoComplete="email"
@@ -123,7 +218,7 @@ export function RegisterPage() {
           onChange={(event) => setEmail(event.target.value)}
         />
         <label htmlFor="register-username">{t('username')}</label>
-        <input
+        <Input
           id="register-username"
           autoComplete="username"
           required
@@ -132,7 +227,7 @@ export function RegisterPage() {
           onChange={(event) => setUsername(event.target.value)}
         />
         <label htmlFor="register-password">{t('passwordLength')}</label>
-        <input
+        <Input
           id="register-password"
           type="password"
           autoComplete="new-password"
@@ -144,14 +239,12 @@ export function RegisterPage() {
         />
         {error && <Notice message={error} error />}
         {message && <Notice message={message} />}
-        <button type="submit" disabled={loading}>
+        <Button type="submit" variant="accent" disabled={loading}>
           {loading ? t('loading') : t('createAccount')}
-        </button>
+        </Button>
       </form>
-      <p>
-        <Link to="/login">{t('haveAccount')}</Link>
-      </p>
-    </section>
+      <GoogleQuickLoginButton />
+    </AuthSplitLayout>
   );
 }
 
@@ -163,6 +256,7 @@ export function VerifyEmailPage() {
   const [state, setState] = useState<'loading' | 'success' | 'error'>(
     token ? 'loading' : 'error',
   );
+
   useEffect(() => {
     if (!token || started.current) return;
     started.current = true;
@@ -171,9 +265,18 @@ export function VerifyEmailPage() {
       .catch(() => setState('error'));
     window.history.replaceState({}, '', '/verify-email');
   }, [token]);
+
   return (
-    <section className="page narrow">
-      <h1>{t('verifyEmail')}</h1>
+    <AuthSplitLayout
+      title={t('verifyEmail')}
+      footer={
+        <>
+          <Link to="/resend-verification">{t('resendVerification')}</Link>
+          <span>·</span>
+          <Link to="/login">{t('login')}</Link>
+        </>
+      }
+    >
       {state === 'loading' ? (
         <Notice message={t('verifying')} />
       ) : state === 'success' ? (
@@ -181,11 +284,7 @@ export function VerifyEmailPage() {
       ) : (
         <Notice message={t('invalidLink')} error />
       )}
-      <p>
-        <Link to="/resend-verification">{t('resendVerification')}</Link> ·{' '}
-        <Link to="/login">{t('login')}</Link>
-      </p>
-    </section>
+    </AuthSplitLayout>
   );
 }
 
@@ -195,6 +294,7 @@ export function ResendVerificationPage() {
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+
   async function submit(event: FormEvent) {
     event.preventDefault();
     setError('');
@@ -209,12 +309,15 @@ export function ResendVerificationPage() {
       setLoading(false);
     }
   }
+
   return (
-    <section className="page narrow">
-      <h1>{t('resendVerification')}</h1>
-      <form onSubmit={submit}>
+    <AuthSplitLayout
+      title={t('resendVerification')}
+      footer={<Link to="/login">{t('login')}</Link>}
+    >
+      <form className="kc-auth-form" onSubmit={submit}>
         <label htmlFor="resend-email">{t('email')}</label>
-        <input
+        <Input
           id="resend-email"
           type="email"
           autoComplete="email"
@@ -224,11 +327,11 @@ export function ResendVerificationPage() {
         />
         {error && <Notice message={error} error />}
         {message && <Notice message={message} />}
-        <button type="submit" disabled={loading}>
+        <Button type="submit" variant="accent" disabled={loading}>
           {loading ? t('loading') : t('resendVerification')}
-        </button>
+        </Button>
       </form>
-    </section>
+    </AuthSplitLayout>
   );
 }
 
@@ -238,6 +341,7 @@ export function ForgotPasswordPage() {
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+
   async function submit(event: FormEvent) {
     event.preventDefault();
     setError('');
@@ -252,12 +356,16 @@ export function ForgotPasswordPage() {
       setLoading(false);
     }
   }
+
   return (
-    <section className="page narrow">
-      <h1>{t('forgotPasswordTitle')}</h1>
-      <form onSubmit={submit}>
+    <AuthSplitLayout
+      eyebrow={t('account')}
+      title={t('forgotPasswordTitle')}
+      footer={<Link to="/login">{t('login')}</Link>}
+    >
+      <form className="kc-auth-form" onSubmit={submit}>
         <label htmlFor="forgot-email">{t('email')}</label>
-        <input
+        <Input
           id="forgot-email"
           type="email"
           autoComplete="email"
@@ -267,11 +375,11 @@ export function ForgotPasswordPage() {
         />
         {error && <Notice message={error} error />}
         {message && <Notice message={message} />}
-        <button type="submit" disabled={loading}>
+        <Button type="submit" variant="accent" disabled={loading}>
           {loading ? t('loading') : t('sendLink')}
-        </button>
+        </Button>
       </form>
-    </section>
+    </AuthSplitLayout>
   );
 }
 
@@ -284,9 +392,11 @@ export function ResetPasswordPage() {
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [loading, setLoading] = useState(false);
+
   useEffect(() => {
     if (token) window.history.replaceState({}, '', '/reset-password');
   }, [token]);
+
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (!token) return;
@@ -302,15 +412,24 @@ export function ResetPasswordPage() {
       setLoading(false);
     }
   }
+
   return (
-    <section className="page narrow">
-      <h1>{t('resetPasswordTitle')}</h1>
+    <AuthSplitLayout
+      title={t('resetPasswordTitle')}
+      footer={
+        <>
+          <Link to="/forgot-password">{t('newLink')}</Link>
+          <span>·</span>
+          <Link to="/login">{t('login')}</Link>
+        </>
+      }
+    >
       {!token && !message ? (
         <Notice message={t('invalidLink')} error />
       ) : (
-        <form onSubmit={submit}>
+        <form className="kc-auth-form" onSubmit={submit}>
           <label htmlFor="reset-password">{t('newPasswordLength')}</label>
-          <input
+          <Input
             id="reset-password"
             type="password"
             autoComplete="new-password"
@@ -323,16 +442,16 @@ export function ResetPasswordPage() {
           />
           {error && <Notice message={error} error />}
           {message && <Notice message={message} />}
-          <button type="submit" disabled={loading || !!message}>
+          <Button
+            type="submit"
+            variant="accent"
+            disabled={loading || !!message}
+          >
             {loading ? t('loading') : t('password')}
-          </button>
+          </Button>
         </form>
       )}
-      <p>
-        <Link to="/forgot-password">{t('newLink')}</Link> ·{' '}
-        <Link to="/login">{t('login')}</Link>
-      </p>
-    </section>
+    </AuthSplitLayout>
   );
 }
 
@@ -343,6 +462,7 @@ export function ChangePasswordPage({ onChanged }: { onChanged: () => void }) {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
+
   async function submit(event: FormEvent) {
     event.preventDefault();
     setError('');
@@ -357,13 +477,14 @@ export function ChangePasswordPage({ onChanged }: { onChanged: () => void }) {
       setLoading(false);
     }
   }
+
   return (
-    <section className="page narrow">
+    <section className="page narrow auth-page">
       <h1>{t('password')}</h1>
-      <p>{t('passwordChangedHint')}</p>
-      <form onSubmit={submit}>
+      <p className="muted">{t('passwordChangedHint')}</p>
+      <form className="card kc-modern-form" onSubmit={submit}>
         <label htmlFor="current-password">{t('currentPassword')}</label>
-        <input
+        <Input
           id="current-password"
           type="password"
           autoComplete="current-password"
@@ -372,7 +493,7 @@ export function ChangePasswordPage({ onChanged }: { onChanged: () => void }) {
           onChange={(event) => setCurrentPassword(event.target.value)}
         />
         <label htmlFor="new-password">{t('newPasswordLength')}</label>
-        <input
+        <Input
           id="new-password"
           type="password"
           autoComplete="new-password"
@@ -383,9 +504,9 @@ export function ChangePasswordPage({ onChanged }: { onChanged: () => void }) {
           onChange={(event) => setNewPassword(event.target.value)}
         />
         {error && <Notice message={error} error />}
-        <button type="submit" disabled={loading}>
+        <Button type="submit" variant="accent" disabled={loading}>
           {loading ? t('loading') : t('password')}
-        </button>
+        </Button>
       </form>
     </section>
   );

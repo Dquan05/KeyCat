@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  ForbiddenException,
   Get,
   Headers,
   HttpCode,
@@ -12,10 +13,12 @@ import {
 } from '@nestjs/common';
 import {
   AccessGuard,
+  AdminGuard,
   StartGuard,
   type AuthenticatedRequest,
 } from '../auth/auth.guard';
 import { PracticeService } from './practice.service';
+import { AssessmentAnalysisService } from './assessment-analysis.service';
 
 type RequestContext = AuthenticatedRequest & { requestId: string };
 const envelope = (data: unknown, request: RequestContext) => ({
@@ -74,6 +77,94 @@ export class PracticeController {
   ) {
     return envelope(
       await this.practice.attempt(attemptId, request.principal!),
+      request,
+    );
+  }
+}
+
+@Controller('typing-assessment')
+@UseGuards(AccessGuard)
+export class TypingAssessmentController {
+  constructor(
+    @Inject(PracticeService) private readonly practice: PracticeService,
+    @Inject(AssessmentAnalysisService)
+    private readonly analysis: AssessmentAnalysisService,
+  ) {}
+
+  @Get()
+  async assessment(@Req() request: RequestContext) {
+    const principal = request.principal!;
+    return envelope(
+      {
+        ...(await this.practice.assessment(principal.userId)),
+        analysisAvailable:
+          principal.role === 'MEMBER' &&
+          principal.emailVerified &&
+          this.analysis.enabled('member'),
+      },
+      request,
+    );
+  }
+
+  @Post('analysis')
+  @HttpCode(200)
+  @UseGuards(StartGuard)
+  async analyze(
+    @Body() body: unknown,
+    @Headers('idempotency-key') key: string | undefined,
+    @Req() request: RequestContext,
+  ) {
+    const principal = request.principal!;
+    if (principal.role !== 'MEMBER')
+      throw new ForbiddenException({
+        code: 'FORBIDDEN',
+        message: 'Member analysis is for Member accounts',
+      });
+    return envelope(
+      await this.analysis.analyze(
+        'member',
+        {
+          userId: principal.userId,
+          requestId: request.requestId,
+        },
+        body,
+        key,
+      ),
+      request,
+    );
+  }
+}
+
+@Controller('admin/assessment-ai')
+@UseGuards(AccessGuard, AdminGuard)
+export class AssessmentAnalysisAdminController {
+  constructor(
+    @Inject(AssessmentAnalysisService)
+    private readonly analysis: AssessmentAnalysisService,
+  ) {}
+
+  @Get()
+  async operations(@Req() request: RequestContext) {
+    return envelope(await this.analysis.operations(), request);
+  }
+
+  @Post('fixture')
+  @HttpCode(200)
+  async fixture(
+    @Body() body: unknown,
+    @Headers('idempotency-key') key: string | undefined,
+    @Req() request: RequestContext,
+  ) {
+    return envelope(
+      await this.analysis.analyze(
+        'admin',
+        {
+          userId: request.principal!.userId,
+          requestId: request.requestId,
+        },
+        body,
+        key,
+      ),
       request,
     );
   }

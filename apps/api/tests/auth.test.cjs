@@ -1,16 +1,7 @@
 const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
-const path = require('node:path');
 const test = require('node:test');
 const argon2 = require('argon2');
-require('dotenv').config({
-  path: path.resolve(
-    __dirname,
-    '../../..',
-    process.env.KEYCAT_ENV_FILE || '.env.local',
-  ),
-  quiet: true,
-});
 const { PrismaService } = require('../dist/persistence/prisma.service.js');
 const { AuthService } = require('../dist/auth/auth.service.js');
 const { AuthController } = require('../dist/auth/auth.controller.js');

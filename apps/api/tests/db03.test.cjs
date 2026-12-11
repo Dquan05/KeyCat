@@ -34,14 +34,15 @@ test(
       const secondCount = await prisma.lesson.count({
         where: { courseId: course.id },
       });
-      assert.equal(firstCount, 6);
-      assert.equal(secondCount, 6);
+      assert.equal(firstCount, 9);
+      assert.equal(secondCount, 9);
       assert.equal(course.status, 'PUBLISHED');
       const lastLesson = await prisma.lesson.findFirstOrThrow({
         where: { courseId: course.id },
         orderBy: { courseOrdinal: 'desc' },
       });
-      assert.equal(lastLesson.courseOrdinal, 6);
+      assert.equal(lastLesson.courseOrdinal, 9);
+      assert.equal(lastLesson.lessonType, 'REVIEW');
       assert.equal(lastLesson.status, 'PUBLISHED');
       assert.equal(lastLesson.isActive, true);
       const target = await prisma.practiceTarget.findUniqueOrThrow({
@@ -54,6 +55,22 @@ test(
       assert.equal(version.license, 'CC0-1.0');
       assert.equal(version.sourceName, 'KeyCat Original');
       assert.ok(version.contentText.length >= 20);
+      const mixedRows = await prisma.section.findUniqueOrThrow({
+        where: { courseId_orderIndex: { courseId: course.id, orderIndex: 4 } },
+        include: { lessons: { orderBy: { courseOrdinal: 'asc' } } },
+      });
+      assert.equal(mixedRows.title, 'Mixed Rows');
+      assert.deepEqual(
+        mixedRows.lessons.map(({ courseOrdinal, slug }) => [
+          courseOrdinal,
+          slug,
+        ]),
+        [
+          [7, 'mixed-rows-letters'],
+          [8, 'mixed-rows-shift'],
+          [9, 'mixed-rows-punctuation'],
+        ],
+      );
     } finally {
       await prisma.$disconnect();
     }

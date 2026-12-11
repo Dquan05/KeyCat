@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" id="heroCatSvg" width="230" height="162" viewBox="0 0 230 162" fill="none" class="drop-shadow-lg">
+<ellipse cx="120" cy="148" rx="95" ry="9" fill="#2563EB" fill-opacity="0.12"/>
+<path class="animate-tail" d="M36 112 C10 105, 6 74, 28 68" stroke="#DC6B51" stroke-width="11" stroke-linecap="round"/>
+<g class="animate-breathe">
+<rect x="46" y="64" width="72" height="62" rx="30" fill="#F5C08E"/>
+<ellipse cx="82" cy="103" rx="20" ry="17" fill="#FFF7ED"/>
+<g class="animate-ear">
+<path d="M55 54L50 26L72 44Z" fill="#F5C08E"/>
+<path d="M57 49L54 34L67 44Z" fill="#FCA5A5"/>
+</g>
+<path d="M109 54L114 26L92 44Z" fill="#F5C08E"/>
+<path d="M107 49L110 34L97 44Z" fill="#FCA5A5"/>
+<ellipse cx="82" cy="56" rx="30" ry="24" fill="#F5C08E"/>
+<path d="M82 33V41M74 35L76 41M90 35L88 41" stroke="#C27849" stroke-width="2.5" stroke-linecap="round"/>
+<g class="animate-blink">
+<circle cx="71" cy="55" r="5" fill="#FFFFFF"/>
+<circle cx="93" cy="55" r="5" fill="#FFFFFF"/>
+<circle id="heroPupilL" cx="71" cy="55" r="2.8" fill="#0F2742"/>
+<circle id="heroPupilR" cx="93" cy="55" r="2.8" fill="#0F2742"/>
+</g>
+<ellipse cx="63" cy="61" rx="4.5" ry="2.2" fill="#DC6B51" fill-opacity="0.45"/>
+<ellipse cx="101" cy="61" rx="4.5" ry="2.2" fill="#DC6B51" fill-opacity="0.45"/>
+<polygon points="80,59 84,59 82,61.5" fill="#DC6B51"/>
+<path d="M77 64C79 66 81 65.5 82 63.5C83 65.5 85 66 87 64" stroke="#0F2742" stroke-width="1.6" stroke-linecap="round"/>
+</g>
+<rect x="86" y="110" width="124" height="32" rx="8" fill="#0F2742" stroke="#3B82F6" stroke-width="1.8"/>
+<rect id="heroKeyL" x="95" y="117" width="38" height="10" rx="3" fill="#3B82F6" fill-opacity="0.45"/>
+<rect id="heroKeyR" x="140" y="117" width="38" height="10" rx="3" fill="#DC6B51" fill-opacity="0.45"/>
+<rect x="184" y="117" width="18" height="10" rx="3" fill="#64748B" fill-opacity="0.5"/>
+<rect x="108" y="130" width="76" height="6" rx="2.5" fill="#F8FAFC" fill-opacity="0.8"/>
+<g id="heroPawL" class="paw-anim">
+<ellipse cx="110" cy="112" rx="10" ry="6.5" fill="#FFF7ED" stroke="#C27849" stroke-width="1.4"/>
+</g>
+<g id="heroPawR" class="paw-anim paw-anim-r">
+<ellipse cx="155" cy="112" rx="10" ry="6.5" fill="#FFF7ED" stroke="#C27849" stroke-width="1.4"/>
+</g>
+</svg>

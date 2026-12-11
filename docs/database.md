@@ -2,15 +2,15 @@
 
 > **Version:** 1.0 / Draft · **Date:** 15/11/2026 · **Database:** PostgreSQL + Prisma [PROPOSED]  
 > **Trace:** [`requirements.md`](./requirements.md) FR-02…FR-10, BR-01…BR-12 · [`architecture.md`](./architecture.md) · [`api-spec.md`](./api-spec.md).  
-> **Implementation status:** DB-01 identity/curriculum, DB-02 practice/version/progress và DB-03 seed 6 bài đã có migration/seed trên PostgreSQL Docker local. D-01, D-04, D-05 và phần Auth của D-08 đã duyệt; các phần khác vẫn là thiết kế đề xuất.
+> **Implementation status:** DB-01 identity/curriculum, DB-02 practice/version/progress và DB-03 seed 9 bài đã có migration/seed trên PostgreSQL Docker local. D-01, D-04, D-05 và phần Auth của D-08 đã duyệt; các phần khác vẫn là thiết kế đề xuất.
 
 ## 1. Design principles
 
 - **[LOCKED–PRD]** Guest không tạo attempt; lesson published chọn tự do; phiên luyện gắn immutable version; server replay là source of truth; best lesson chỉ tính một lần/lesson; template public phải approve exact version; four boards không trộn metric.
 - **[PROPOSED]** UUID PK, `timestamptz` UTC, `created_at`, `updated_at` ở bảng mutable, foreign keys và indexes theo read/write patterns; database constraints là lớp bảo vệ thứ hai sau API validation.
-- **[PROPOSED]** Không dùng polymorphic `(source_type,source_id)` nếu có thể thay bằng FK rõ ràng; mô hình `practice_targets` có đúng **một** owner (`lesson_id` hoặc `template_id` hoặc `speed_config_id`).
+- Dùng FK rõ ràng cho Lesson, Speed Test và Template trong `practice_targets`. Bài kiểm tra cố định D-10 dùng một target `ASSESSMENT` riêng.
 - **[PROPOSED]** Separate `practice_attempts` (lifecycle), `practice_results` (official terminal result), `lesson_progress` (materialized best), `content_versions` (immutable), `template_reviews` (moderation proof). `score`, `stars`, `passed` không đồng nghĩa nhau.
-- **[PROPOSED]** Rankings đọc từ SQL results/progress, không cần Redis hoặc `leaderboard_entries` table trong MVP. Games board sẽ empty/coming soon nếu chưa có game engine.
+- **[A-04, D-03]** Xếp hạng đọc kết quả đã xác minh qua PostgreSQL và dùng kỳ theo `Asia/Ho_Chi_Minh`. Đo kế hoạch truy vấn trước khi bổ sung chỉ mục. Games board hiển thị trạng thái sắp ra mắt.
 - **[PENDING]** Không chốt TTL, numeric max lengths, score thresholds, rank timezone, proof retention, upload limits, seed volume. Các cột dữ liệu cần có được định nghĩa nhưng constraints giá trị cụ thể sẽ cấu hình sau khi PO duyệt.
 
 ## 2. ERD — core domains
@@ -45,7 +45,7 @@ erDiagram
   USERS ||--o{ ADMIN_AUDIT_LOGS : performs
 ```
 
-**Cardinality:** `0..1` optional (`user_settings` technically 1:1 after provisioning; nullable during creation), `0..*` repeated. A content version belongs to **one** target and is never updated after publish. An attempt has `0..1` official result; abandoned attempts may instead have partial snapshot. Practice target has exactly one owner (lesson, Speed config or custom template), enforced by SQL CHECK.
+**Cardinality:** `0..1` optional (`user_settings` technically 1:1 after provisioning; nullable during creation), `0..*` repeated. Each content version belongs to one target. Normal practice attempts have at most one official result or partial snapshot. Lesson, Speed and template targets have one owner each. The sole assessment target has no owner FK.
 
 ## 3. Entity catalog — 24 suggested MVP tables
 
@@ -65,6 +65,7 @@ Below: `PK` primary key; `FK` foreign key; `UQ` unique. SQL types are indicative
 | `avatar_url` | text NULL | Optional upload |
 | `role` | enum/text CHECK `MEMBER`,`ADMIN` | Server-owned RBAC |
 | `status` | enum/text CHECK `ACTIVE`,`SUSPENDED`,`DELETED` | Account status |
+| `status_before_deletion` | enum `account_status`, nullable | Lưu `ACTIVE` hoặc `SUSPENDED` khi xóa mềm. Bản ghi cũ thiếu trạng thái được khôi phục về `SUSPENDED` để Admin kiểm tra. |
 | `email_verified_at` | timestamptz NULL | Verify gate |
 | `timezone` | varchar NULL | Display preference; leaderboard timezone governed separately D-03 |
 | `created_at`, `updated_at` | timestamptz NOT NULL | Audit |
@@ -96,7 +97,7 @@ Below: `PK` primary key; `FK` foreign key; `UQ` unique. SQL types are indicative
 
 #### `lessons` — FR-03/10
 
-`id UUID PK`, `course_id UUID FK courses NOT NULL`, `section_id UUID NOT NULL`, `course_ordinal int NOT NULL`, `slug varchar`, `title varchar`, `lesson_type CHECK(INTRO,KEY_DRILL,REVIEW,PRACTICE)`, `goal_wpm numeric NULL`, `min_accuracy numeric NULL`, `min_pass_wpm numeric NULL`, `policy_json jsonb` whitelist, `status CHECK(DRAFT,PUBLISHED,ARCHIVED)`, `is_active boolean`, `created_at`, `updated_at`. `UNIQUE(course_id, course_ordinal)`, `(section_id,course_id) FK sections(id,course_id)`. **No prerequisites, unlock state, or placement-test tables.** Threshold values D-01.
+`id UUID PK`, `course_id UUID FK courses NOT NULL`, `section_id UUID NOT NULL`, `course_ordinal int NOT NULL`, `slug varchar`, `title varchar`, `lesson_type CHECK(INTRO,KEY_DRILL,REVIEW,PRACTICE)`, `goal_wpm numeric NULL`, `min_accuracy numeric NULL`, `min_pass_wpm numeric NULL`, `policy_json jsonb` whitelist, `status CHECK(DRAFT,PUBLISHED,ARCHIVED)`, `is_active boolean`, `created_at`, `updated_at`. `UNIQUE(course_id, course_ordinal)`, `(section_id,course_id) FK sections(id,course_id)`. Lesson access is independent of prerequisites and assessment results. Threshold values D-01.
 
 #### `speed_test_configs` — FR-05/10
 
@@ -104,15 +105,17 @@ Below: `PK` primary key; `FK` foreign key; `UQ` unique. SQL types are indicative
 
 #### `practice_targets` — FR-04/05/07
 
-`id UUID PK`, `kind CHECK(LESSON,SPEED_TEST,CUSTOM_TEMPLATE)`, `lesson_id UUID FK lessons NULL`, `speed_config_id UUID FK speed_test_configs NULL`, `custom_template_id UUID FK custom_templates NULL`, `current_content_version_id UUID FK content_versions NULL`, `created_at`, `updated_at`.
+`id UUID PK`, `kind CHECK(LESSON,SPEED_TEST,CUSTOM_TEMPLATE,ASSESSMENT)`, `lesson_id UUID FK lessons NULL`, `speed_config_id UUID FK speed_test_configs NULL`, `custom_template_id UUID FK custom_templates NULL`, `current_content_version_id UUID FK content_versions NULL`, `created_at`, `updated_at`.
 
-**Critical SQL constraint:** `num_nonnulls(lesson_id,speed_config_id,custom_template_id)=1` plus `kind` matching non-null owner; **partial UNIQUE** on each owner FK. `current_content_version_id` must reference a version **belonging to same target** (composite reference `(id,target_id)` in `content_versions`, or transactional validator with explicit DB FK design); nullable temporarily during target creation then set within one transaction. Prisma may require **raw SQL migration** for CHECK/composite/partial constraints; no silent omission.
+**Critical SQL constraints:** Lesson, Speed and template targets have exactly one matching owner FK. Assessment targets have all three owner FKs null and a partial unique index permits one assessment target. The composite FK on the content-version pointer enforces that the version belongs to its target.
 
 #### `content_versions` — FR-04/07/10
 
 `id UUID PK`, `target_id UUID FK practice_targets NOT NULL`, `version_no int NOT NULL`, `content_kind CHECK(TEXT,SPEED_CONFIG,GAME_CONTENT,INTRO)`, `content_text text NULL`, `config_json jsonb NOT NULL`, `content_hash varchar NOT NULL`, `source_name varchar NULL`, `source_url text NULL`, `license varchar NULL`, `attribution text NULL`, `created_by UUID FK users NULL`, `created_at`, `published_at NULL`.
 
 `UNIQUE(target_id,version_no)`, `UNIQUE(id,target_id)`; content and config frozen after publish/use. License/source fields required **when using third-party material**. For Speed: store immutable pool/generator config; `seed` for a given attempt lives in `config_snapshot` so both sides reconstruct identical input.
+
+For `GAME_CONTENT`, the content version preserves Member-authored order. Attempts pin that version and the selected preset for replay and personal best comparisons.
 
 ### 3.3. Practice, scoring, progress
 
@@ -153,23 +156,35 @@ Below: `PK` primary key; `FK` foreign key; `UQ` unique. SQL types are indicative
 
 `attempt_id UUID FK practice_attempts`, `operation CHECK(FINISH,ABANDON)`, `idempotency_key varchar`, `request_hash varchar`, `response_json jsonb`, `http_status int`, `created_at`, **PRIMARY KEY `(attempt_id,operation,idempotency_key)`**. Same key+hash returns saved outcome; same key+different hash 409. In one DB transaction with final result/progress/status. `response_json` must exclude secrets.
 
+#### `typing_assessments` — D-10
+
+One row per user, with `test_version_id`, `scoring_version`, `latest` and nullable `best` summaries. A null `best` means `latest` is also the best. The single `ASSESSMENT` practice target holds the active content-version pointer. Verified finishes update the summary in the same transaction as finalization. Superseded attempts leave the current summary intact. Expired assessment attempts and idempotency acknowledgments are pruned. Assessment completions do not create practice result, partial metric or key-stat rows.
+
+Mock phân tích dùng `assessment_analysis_receipts` để tính hạn mức và nhận biết gửi lặp. Trace vận hành trong `assessment_analysis_traces` chỉ giữ mã yêu cầu, phiên bản, nguồn và trạng thái, không giữ dữ liệu bài test hay định danh tài khoản. Hai bảng được dọn theo mốc 14 ngày. Nhận xét không được ghi vào PostgreSQL.
+
 ### 3.4. Templates, community, moderation
+
+#### `moderation_requests` — FR-10
+
+Yêu cầu ẩn lưu người gửi, mục tiêu, lý do, trạng thái và quyết định Admin. Yêu cầu mẫu tham chiếu phiên bản công khai. Chỉ mục unique có điều kiện giữ tối đa một yêu cầu `PENDING` cho mỗi tài khoản hoặc mẫu. Xóa mềm cập nhật tài khoản và thu hồi phiên. Lịch sử gõ, audit và con trỏ phiên bản công khai được bảo toàn.
 
 #### `custom_templates` — FR-07/08
 
-`id UUID PK`, `creator_id UUID FK users NOT NULL`, `title varchar NOT NULL`, `type CHECK(TEXT,GAME_CONTENT)`, `game_type_key varchar NULL` (whitelisted supported mode), `visibility CHECK(PRIVATE,PUBLIC)`, `status CHECK(DRAFT_PRIVATE,PENDING_REVIEW,APPROVED_PUBLISHED,REJECTED,HIDDEN,ARCHIVED)`, `published_version_id UUID FK content_versions NULL`, `created_at`, `updated_at`, `deleted_at NULL`. Public display **only** if status approved published AND published_version_id points to exact approved version. `game_type_key` in MVP restricted to functioning Speed content variant **[PROPOSED A-05; confirm]**; do not expose future games as runnable.
+`id UUID PK`, `creator_id UUID FK users NOT NULL`, `title varchar NOT NULL`, `type CHECK(TEXT,GAME_CONTENT)`, `visibility CHECK(PRIVATE,PUBLIC)`, `status CHECK(DRAFT_PRIVATE,PENDING_REVIEW,APPROVED_PUBLISHED,REJECTED,HIDDEN,ARCHIVED)`, `created_at`, `updated_at`. In MVP, the API derives `gameTypeKey` as `SPEED_TEST` for `GAME_CONTENT`. Its content version stores the approved TIME or WORDS preset. Archive changes the template status while preserving its versions and attempts.
+
+`practice_targets.current_content_version_id` points to the template draft. `practice_targets.published_template_version_id` is nullable and reserved for the exact approved version. The composite FK guarantees the published version belongs to that target. Public reads require `PUBLIC` visibility and a published pointer and use only that version and its approved review metadata. The template status can also describe an unpublished draft, pending review or rejected draft while an earlier version remains public under D-07.
 
 #### `template_reviews` — FR-07/08/10
 
-`id UUID PK`, `template_id UUID FK custom_templates`, `content_version_id UUID FK content_versions`, `reviewer_id UUID FK users`, `decision CHECK(APPROVED,REJECTED)`, `reason text NULL`, `reviewed_at timestamptz`, `created_at`. One pending submission/decision must reference actual version belonging to template's practice target; optimistic version check / transaction ensures concurrent admin decisions do not conflict. If model needs submission state before decision, use `review_status` on submission (e.g. PENDING) **[PROPOSED]** rather than a fake decision; enforce only one active review per submitted version. `reason` expected on rejection by UX, precise requirement TBD if not in PRD.
+`id UUID PK`, `target_id UUID FK practice_targets`, `content_version_id UUID`, `title varchar`, `status CHECK(PENDING_REVIEW,APPROVED,REJECTED)`, `submitted_at timestamptz`, `reviewer_id UUID FK users NULL`, `reason varchar NULL`, `reviewed_at timestamptz NULL`. A composite FK pins the submitted version to its target. A partial unique index permits one pending submission per target. The submitted title is saved with the review. A decision requires a reviewer and timestamp, and rejection also requires a reason. The decision and audit are committed together.
 
 #### `template_play_events` — FR-08
 
-`id UUID PK`, `template_id UUID FK custom_templates`, `attempt_id UUID FK practice_attempts`, `user_id UUID FK users`, `event_type CHECK(STARTED,COMPLETED)`, `created_at`, `UNIQUE(attempt_id,event_type)`. STARTED only from valid attempt Start; COMPLETED only after verified eligible finish. Contributors = `COUNT(DISTINCT user_id)` by author with self-play excluded; never increase count on GET detail.
+`attempt_id UUID FK practice_attempts`, `event_type CHECK(STARTED,COMPLETED)`, `template_id UUID FK custom_templates`, `user_id UUID FK users`, `created_at`, `PK(attempt_id,event_type)`. STARTED is recorded in the same transaction as a valid public attempt. COMPLETED is committed with a verified Finish with positive duration for that public attempt. Counts on Explore are per template, and distinct completing users exclude the author. Detail reads do not create events.
 
 #### `template_reports` — FR-08/10
 
-`id UUID PK`, `template_id UUID FK custom_templates`, `reporter_id UUID FK users`, `reason_code varchar`, `description text NULL`, `status CHECK(OPEN,REVIEWED,CLOSED)`, `reviewed_by UUID FK users NULL`, `created_at`, `updated_at`. Rate-limit report submissions; do not grant automatic takedown solely from report count.
+`id UUID PK`, `template_id UUID FK custom_templates`, `content_version_id UUID FK content_versions`, `reporter_id UUID FK users`, `reason_code varchar`, `description varchar NULL`, `status CHECK(OPEN,REVIEWED,CLOSED)`, `created_at`. Reports pin the public version at submission. Intake is limited to five reports per rolling hour per Member. Admin status changes and notes go to the audit log. Report intake and status updates have no publication side effect.
 
 ### 3.5. Admin, configuration, audit
 
@@ -191,9 +206,11 @@ Below: `PK` primary key; `FK` foreign key; `UQ` unique. SQL types are indicative
 
 ### 3.6. What is intentionally NOT a table in MVP
 
-No `lesson_prerequisites`, `lesson_unlocks`, `placement_assessments`, Guest practice claims, OAuth identities, AI jobs, general game engine/game versions, Redis snapshots or combined `leaderboard_entries`. Game-specific data and queue/outbox may be introduced only with approved extensions; the logical `GAMES` board is an empty-state/read endpoint for now.
+No `lesson_prerequisites`, `lesson_unlocks`, Guest practice claims, OAuth identities, AI jobs, general game engine/game versions, Redis snapshots or combined `leaderboard_entries`. Game-specific data and queue/outbox may be introduced only with approved extensions; the logical `GAMES` board is an empty-state/read endpoint for now.
 
 ## 4. Relationship / integrity rules
+
+Ví Cá lưu số dư trong `fish_wallets` và các khoản cộng hoặc trừ trong `fish_entries`. Mỗi tài khoản có tối đa một khoản thưởng cho một Lesson và một lượt đổi cho một avatar. Khoản thưởng lưu ID của Lesson và attempt để đối soát. PostgreSQL kiểm tra số dư không âm và hình dạng của từng loại giao dịch. Migration bổ sung bảng mới, không truy thưởng kết quả đã có.
 
 | Relationship | Cardinality | Constraint |
 |---|---|---|
@@ -235,7 +252,7 @@ No `lesson_prerequisites`, `lesson_unlocks`, `placement_assessments`, Guest prac
 3. **Review template:** lock template submission/version; verify pending and content ownership, admin authorization; insert decision + set publishedVersion/status + audit in same transaction; stale admin decision conflict (409).
 4. **Publish lesson / speed config:** validate immutable version, adjust current pointer in transaction; historical attempts do not change.
 5. **Suspend user:** update status + revoke refresh sessions + audit within transaction. API start and refresh revalidate account status.
-6. **Deletion:** account removal, related public templates/attribution, result anonymization and proof/event retention are **[PENDING D-05 and product/legal policy]**. Avoid unreviewed CASCADE deletion that destroys audit/integrity; choose soft delete/anonymization only after retention decision.
+6. **Account removal (10/12/2026):** reversible soft hide with Admin-only access to results and logs while hidden. The Member can request removal. Admin handles the decision. Restore authorization, session behavior, public-template visibility and retention follow the release spec. Proof retention follows D-05. [Release spec](./release-spec.md)
 
 ## 7. Migration strategy
 

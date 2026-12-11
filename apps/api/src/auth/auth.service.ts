@@ -4,6 +4,7 @@ import {
   Injectable,
   HttpStatus,
   BadRequestException,
+  ForbiddenException,
 } from '@nestjs/common';
 import * as argon2 from 'argon2';
 import * as jwt from 'jsonwebtoken';
@@ -16,6 +17,8 @@ import {
   validatePassword,
 } from './auth.policy';
 import { EMAIL_SENDER, type EmailSender } from './email.sender';
+import { avatarPresets } from './auth.dto';
+import { paidAvatars } from '../cat-house/avatar-catalog';
 import type {
   ChangePasswordDto,
   LoginDto,
@@ -32,6 +35,8 @@ type Account = {
   role: 'MEMBER' | 'ADMIN';
   status: 'ACTIVE' | 'SUSPENDED' | 'DELETED';
   emailVerifiedAt: Date | null;
+  avatarUrl?: string | null;
+  displayName?: string | null;
 };
 
 export type AuthPrincipal = {
@@ -63,6 +68,7 @@ export class AuthService {
   }
 
   private account(user: Account) {
+    const avatarUrl = avatarPresets.find((preset) => preset === user.avatarUrl);
     return {
       id: user.id,
       email: user.email,
@@ -70,6 +76,8 @@ export class AuthService {
       role: user.role,
       status: user.status,
       emailVerified: !!user.emailVerifiedAt,
+      ...(avatarUrl ? { avatarUrl } : {}),
+      ...(user.displayName ? { displayName: user.displayName } : {}),
     };
   }
 
@@ -80,6 +88,8 @@ export class AuthService {
       ...this.account(user),
       displayName: user.displayName,
       timezone: user.timezone,
+      avatarUrl:
+        avatarPresets.find((preset) => preset === user.avatarUrl) ?? null,
     };
   }
 
@@ -99,6 +109,19 @@ export class AuthService {
         });
       }
     }
+    const paid = paidAvatars.find(({ url }) => url === dto.avatarUrl);
+    if (
+      paid &&
+      !(await this.prisma.fishEntry.findUnique({
+        where: { userId_avatarKey: { userId, avatarKey: paid.key } },
+        select: { id: true },
+      }))
+    ) {
+      throw new ForbiddenException({
+        code: 'AVATAR_NOT_OWNED',
+        message: 'Avatar is not owned',
+      });
+    }
     const user = await this.prisma.user.update({
       where: { id: userId },
       data: {
@@ -108,12 +131,17 @@ export class AuthService {
         ...(dto.timezone !== undefined
           ? { timezone: dto.timezone.trim() || null }
           : {}),
+        ...(dto.avatarUrl !== undefined
+          ? { avatarUrl: dto.avatarUrl || null }
+          : {}),
       },
     });
     return {
       ...this.account(user),
       displayName: user.displayName,
       timezone: user.timezone,
+      avatarUrl:
+        avatarPresets.find((preset) => preset === user.avatarUrl) ?? null,
     };
   }
 
@@ -320,33 +348,158 @@ export class AuthService {
   }
 
   async login(dto: LoginDto, ip: string) {
-    const email = dto.email.trim().toLowerCase();
+    const raw = (dto.identifier ?? dto.email ?? '').trim();
+    if (!raw) throw AUTH_INVALID();
+    const lookup = raw.toLowerCase();
     await this.limit(
       'login',
-      email,
+      lookup,
       ip,
       AUTH_POLICY.loginLimit,
       AUTH_POLICY.loginWindowMs,
     );
-    const user = await this.prisma.user.findUnique({ where: { email } });
+    const user = raw.includes('@')
+      ? await this.prisma.user.findUnique({ where: { email: lookup } })
+      : await this.prisma.user.findFirst({
+          where: { username: { equals: raw, mode: 'insensitive' } },
+        });
     if (!user || !(await argon2.verify(user.passwordHash, dto.password)))
       throw AUTH_INVALID();
     if (user.status === 'SUSPENDED')
       throw authError(423, 'ACCOUNT_SUSPENDED', 'Account is suspended');
     if (user.status !== 'ACTIVE') throw AUTH_INVALID();
     const refreshToken = newToken();
-    const session = await this.prisma.refreshSession.create({
+    const { account, session } = await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM users WHERE id = ${user.id}::uuid FOR SHARE`;
+      const account = await tx.user.findUnique({ where: { id: user.id } });
+      if (account?.status === 'SUSPENDED')
+        throw authError(423, 'ACCOUNT_SUSPENDED', 'Account is suspended');
+      if (
+        account?.status !== 'ACTIVE' ||
+        account.passwordHash !== user.passwordHash
+      )
+        throw AUTH_INVALID();
+      const session = await tx.refreshSession.create({
+        data: {
+          userId: account.id,
+          tokenHash: hashToken(refreshToken),
+          expiresAt: new Date(Date.now() + AUTH_POLICY.refreshMs),
+        },
+      });
+      return { account, session };
+    });
+    return {
+      accessToken: this.issueAccessToken(account, session.id),
+      refreshToken,
+      user: this.account(account),
+    };
+  }
+
+  getGoogleConfig() {
+    const clientId = process.env.GOOGLE_CLIENT_ID?.trim();
+    const clientSecret = process.env.GOOGLE_CLIENT_SECRET?.trim();
+    const webOrigin = (
+      process.env.WEB_ORIGIN?.trim() || 'http://127.0.0.1:5173'
+    ).replace(/\/$/, '');
+    const callbackUrl =
+      process.env.GOOGLE_CALLBACK_URL?.trim() ||
+      `${webOrigin}/api/v1/auth/google/callback`;
+    return { clientId, clientSecret, webOrigin, callbackUrl };
+  }
+
+  buildGoogleAuthUrl(): { url: string; state: string } | null {
+    const { clientId, clientSecret, callbackUrl } = this.getGoogleConfig();
+    if (!clientId || !clientSecret) return null;
+    const state = newToken();
+    const params = new URLSearchParams({
+      client_id: clientId,
+      redirect_uri: callbackUrl,
+      response_type: 'code',
+      scope: 'openid email profile',
+      state,
+      prompt: 'select_account',
+    });
+    return {
+      url: `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`,
+      state,
+    };
+  }
+
+  async loginWithGoogleCode(code: string) {
+    const { clientId, clientSecret, callbackUrl } = this.getGoogleConfig();
+    if (!clientId || !clientSecret) {
+      throw authError(
+        503,
+        'GOOGLE_OAUTH_NOT_CONFIGURED',
+        'Google login is not configured on this server',
+      );
+    }
+
+    const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        code,
+        client_id: clientId,
+        client_secret: clientSecret,
+        redirect_uri: callbackUrl,
+        grant_type: 'authorization_code',
+      }),
+    });
+    if (!tokenRes.ok) throw AUTH_INVALID();
+    const tokenJson = (await tokenRes.json()) as { access_token?: string };
+    if (!tokenJson.access_token) throw AUTH_INVALID();
+
+    const userRes = await fetch(
+      'https://www.googleapis.com/oauth2/v3/userinfo',
+      {
+        headers: { Authorization: `Bearer ${tokenJson.access_token}` },
+      },
+    );
+    if (!userRes.ok) throw AUTH_INVALID();
+    const profile = (await userRes.json()) as {
+      email?: string;
+      email_verified?: boolean;
+      name?: string;
+    };
+    if (!profile.email || !profile.email_verified) throw AUTH_INVALID();
+
+    const email = profile.email.trim().toLowerCase();
+    let user = await this.prisma.user.findUnique({ where: { email } });
+    if (!user) {
+      const base =
+        email
+          .split('@')[0]
+          .replace(/[^a-zA-Z0-9_]/g, '')
+          .slice(0, 24) || 'keycat';
+      const suffix = newToken().slice(0, 6);
+      const passwordHash = await argon2.hash(newToken());
+      user = await this.prisma.user.create({
+        data: {
+          email,
+          username: `${base}_${suffix}`,
+          displayName: profile.name?.slice(0, 120) || null,
+          passwordHash,
+          role: 'MEMBER',
+          status: 'ACTIVE',
+          emailVerifiedAt: new Date(),
+        },
+      });
+    } else if (user.status === 'SUSPENDED') {
+      throw authError(423, 'ACCOUNT_SUSPENDED', 'Account is suspended');
+    } else if (user.status !== 'ACTIVE') {
+      throw AUTH_INVALID();
+    }
+
+    const refreshToken = newToken();
+    await this.prisma.refreshSession.create({
       data: {
         userId: user.id,
         tokenHash: hashToken(refreshToken),
         expiresAt: new Date(Date.now() + AUTH_POLICY.refreshMs),
       },
     });
-    return {
-      accessToken: this.issueAccessToken(user, session.id),
-      refreshToken,
-      user: this.account(user),
-    };
+    return { refreshToken, user: this.account(user) };
   }
 
   async refresh(refreshToken: string | undefined) {
@@ -381,6 +534,12 @@ export class AuthService {
     if (record.user.status !== 'ACTIVE') throw AUTH_INVALID();
     const nextToken = newToken();
     const next = await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM users WHERE id = ${record.userId}::uuid FOR SHARE`;
+      const user = await tx.user.findUnique({
+        where: { id: record.userId },
+        select: { status: true },
+      });
+      if (user?.status !== 'ACTIVE') throw AUTH_INVALID();
       const changed = await tx.refreshSession.updateMany({
         where: { id: record.id, revokedAt: null },
         data: { revokedAt: now, lastUsedAt: now },

@@ -1,17 +1,28 @@
 const assert = require('node:assert/strict');
-const { spawn } = require('node:child_process');
+const { spawn, spawnSync } = require('node:child_process');
 const net = require('node:net');
 const path = require('node:path');
 const test = require('node:test');
-require('dotenv').config({
-  path: path.resolve(
-    __dirname,
-    '../../..',
-    process.env.KEYCAT_ENV_FILE || '.env',
-  ),
-  quiet: true,
-});
 const { readConfig } = require('../dist/config/env.js');
+
+test('API loads an explicit backend env file and respects process overrides', () => {
+  const env = {
+    ...process.env,
+    KEYCAT_ENV_FILE: '.env.example',
+    API_PORT: '4321',
+  };
+  delete env.POSTGRES_USER;
+  const result = spawnSync(
+    process.execPath,
+    [
+      '-e',
+      "require(process.argv[1]).loadApiEnv(); if (process.env.POSTGRES_USER !== 'keycat' || process.env.API_PORT !== '4321') process.exitCode = 1;",
+      path.resolve(__dirname, '../dist/config/env-files.js'),
+    ],
+    { cwd: path.resolve(__dirname, '../../..'), env },
+  );
+  assert.equal(result.status, 0);
+});
 
 test('config fails fast without database URL or with an invalid port', () => {
   const oldUrl = process.env.DATABASE_URL;

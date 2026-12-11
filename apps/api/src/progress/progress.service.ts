@@ -82,7 +82,9 @@ export class ProgressService {
     const { from, to } = dates(query);
     if (
       query.mode &&
-      !['LESSON', 'SPEED_TIME', 'SPEED_WORDS'].includes(query.mode)
+      !['LESSON', 'SPEED_TIME', 'SPEED_WORDS', 'TEMPLATE_TEXT'].includes(
+        query.mode,
+      )
     )
       bad('Invalid mode');
     if (
@@ -101,9 +103,9 @@ export class ProgressService {
     const now = new Date();
     const where: Prisma.PracticeAttemptWhereInput = {
       userId,
-      ...(query.mode
-        ? { mode: query.mode as Prisma.EnumAttemptModeFilter['equals'] }
-        : {}),
+      mode: query.mode
+        ? (query.mode as Prisma.EnumAttemptModeFilter['equals'])
+        : { notIn: ['TEMPLATE_GAME_CONTENT', 'ASSESSMENT'] },
       ...(query.status === 'EXPIRED'
         ? {
             OR: [
@@ -149,6 +151,7 @@ export class ProgressService {
           include: {
             lesson: { select: { title: true } },
             speedConfig: { select: { slug: true } },
+            customTemplate: { select: { title: true } },
           },
         },
       },
@@ -163,7 +166,11 @@ export class ProgressService {
         row.expiresAt <= now
           ? 'EXPIRED'
           : row.status,
-      title: row.target.lesson?.title ?? row.target.speedConfig?.slug ?? null,
+      title:
+        row.target.lesson?.title ??
+        row.target.speedConfig?.slug ??
+        row.target.customTemplate?.title ??
+        null,
       createdAt: row.createdAt.toISOString(),
       endedAt: row.endedAt?.toISOString() ?? null,
       result: row.result
@@ -197,6 +204,7 @@ export class ProgressService {
       where: {
         userId,
         status: 'COMPLETED',
+        mode: { notIn: ['TEMPLATE_GAME_CONTENT', 'ASSESSMENT'] },
         ...(from || to
           ? {
               endedAt: {

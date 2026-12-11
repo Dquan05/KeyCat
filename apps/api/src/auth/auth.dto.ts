@@ -1,4 +1,5 @@
 import { Transform } from 'class-transformer';
+import { freeAvatars, paidAvatars } from '../cat-house/avatar-catalog';
 import {
   IsEmail,
   IsString,
@@ -42,7 +43,17 @@ export class TokenDto {
   token!: string;
 }
 
-export class LoginDto extends EmailDto {
+export class LoginDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(160)
+  email?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(160)
+  identifier?: string;
+
   @IsString()
   password!: string;
 }
@@ -60,6 +71,10 @@ export class ChangePasswordDto {
   newPassword!: string;
 }
 
+export const avatarPresets = [...freeAvatars, ...paidAvatars].map(
+  ({ url }) => url,
+);
+
 export class UpdateProfileDto {
   @IsOptional()
   @IsString()
@@ -70,6 +85,10 @@ export class UpdateProfileDto {
   @IsString()
   @MaxLength(80)
   timezone?: string;
+
+  @IsOptional()
+  @IsIn(avatarPresets)
+  avatarUrl?: (typeof avatarPresets)[number];
 }
 
 export class UpdateSettingsDto {

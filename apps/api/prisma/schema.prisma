@@ -61,6 +61,7 @@ model User {
   createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt       DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
   deletedAt       DateTime? @map("deleted_at") @db.Timestamptz(6)
+  statusBeforeDeletion AccountStatus? @map("status_before_deletion")
 
   refreshSessions    RefreshSession[]
   verificationTokens VerificationToken[]
@@ -69,8 +70,40 @@ model User {
   customTemplates    CustomTemplate[]
   practiceAttempts   PracticeAttempt[]
   lessonProgress     LessonProgress[]
+  auditActions       AdminAuditLog[] @relation("AuditActor")
+  templateReviewDecisions TemplateReview[]
+  templatePlayEvents TemplatePlayEvent[]
+  templateReports TemplateReport[]
+  typingAssessment TypingAssessment?
+  moderationRequests ModerationRequest[] @relation("ModerationRequester")
+  moderationDecisions ModerationRequest[] @relation("ModerationReviewer")
+  fishWallet         FishWallet?
+  fishEntries        FishEntry[]
 
   @@map("users")
+}
+
+model FishWallet {
+  userId  String @id @map("user_id") @db.Uuid
+  balance Int    @default(0)
+  user    User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("fish_wallets")
+}
+
+model FishEntry {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  delta     Int
+  lessonId  String?  @map("lesson_id") @db.Uuid
+  attemptId String?  @unique @map("attempt_id") @db.Uuid
+  avatarKey String?  @map("avatar_key") @db.VarChar(40)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, lessonId])
+  @@unique([userId, avatarKey])
+  @@map("fish_entries")
 }
 
 model RefreshSession {
@@ -196,6 +229,7 @@ enum TargetKind {
   LESSON
   SPEED_TEST
   CUSTOM_TEMPLATE
+  ASSESSMENT
 
   @@map("target_kind")
 }
@@ -234,12 +268,36 @@ enum TemplateStatus {
   @@map("template_status")
 }
 
+enum TemplateReviewStatus {
+  PENDING_REVIEW
+  APPROVED
+  REJECTED
+
+  @@map("template_review_status")
+}
+
+enum TemplatePlayEventType {
+  STARTED
+  COMPLETED
+
+  @@map("template_play_event_type")
+}
+
+enum TemplateReportStatus {
+  OPEN
+  REVIEWED
+  CLOSED
+
+  @@map("template_report_status")
+}
+
 enum AttemptMode {
   LESSON
   SPEED_TIME
   SPEED_WORDS
   TEMPLATE_TEXT
   TEMPLATE_GAME_CONTENT
+  ASSESSMENT
 
   @@map("attempt_mode")
 }
@@ -295,7 +353,11 @@ model CustomTemplate {
 
   creator        User            @relation(fields: [creatorId], references: [id], onDelete: Restrict)
   practiceTarget PracticeTarget?
+  playEvents TemplatePlayEvent[]
+  reports TemplateReport[]
+  moderationRequests ModerationRequest[]
 
+  @@index([creatorId, createdAt(sort: Desc), id(sort: Desc)])
   @@map("custom_templates")
 }
 
@@ -306,6 +368,7 @@ model PracticeTarget {
   speedConfigId           String?    @unique @map("speed_config_id") @db.Uuid
   customTemplateId        String?    @unique @map("custom_template_id") @db.Uuid
   currentContentVersionId String?    @map("current_content_version_id") @db.Uuid
+  publishedTemplateVersionId String?  @map("published_template_version_id") @db.Uuid
   createdAt               DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt               DateTime   @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
@@ -314,6 +377,7 @@ model PracticeTarget {
   customTemplate CustomTemplate?  @relation(fields: [customTemplateId], references: [id], onDelete: Restrict)
   contentVersions ContentVersion[]
   attempts       PracticeAttempt[]
+  templateReviews TemplateReview[]
 
   @@map("practice_targets")
 }
@@ -337,10 +401,115 @@ model ContentVersion {
   target    PracticeTarget    @relation(fields: [targetId], references: [id], onDelete: Restrict)
   createdBy User?             @relation(fields: [createdById], references: [id], onDelete: Restrict)
   attempts  PracticeAttempt[]
+  templateReviews TemplateReview[]
+  templateReports TemplateReport[]
+  typingAssessments TypingAssessment[]
+  moderationRequests ModerationRequest[]
 
   @@unique([targetId, versionNo])
   @@unique([id, targetId])
   @@map("content_versions")
+}
+
+model TemplateReview {
+  id               String               @id @default(uuid()) @db.Uuid
+  targetId         String               @map("target_id") @db.Uuid
+  contentVersionId String               @map("content_version_id") @db.Uuid
+  title            String               @db.VarChar(200)
+  status           TemplateReviewStatus @default(PENDING_REVIEW)
+  submittedAt      DateTime             @default(now()) @map("submitted_at") @db.Timestamptz(6)
+  reviewerId       String?              @map("reviewer_id") @db.Uuid
+  reason           String?              @db.VarChar(500)
+  reviewedAt       DateTime?            @map("reviewed_at") @db.Timestamptz(6)
+
+  target         PracticeTarget @relation(fields: [targetId], references: [id], onDelete: Restrict)
+  contentVersion ContentVersion @relation(fields: [contentVersionId, targetId], references: [id, targetId], onDelete: Restrict)
+  reviewer       User?          @relation(fields: [reviewerId], references: [id], onDelete: Restrict)
+
+  @@index([status, submittedAt, id])
+  @@map("template_reviews")
+}
+
+model TypingAssessment {
+  userId         String @id @map("user_id") @db.Uuid
+  testVersionId  String @map("test_version_id") @db.Uuid
+  scoringVersion String @map("scoring_version") @db.VarChar(80)
+  latest         Json
+  best           Json?
+
+  user        User           @relation(fields: [userId], references: [id], onDelete: Restrict)
+  testVersion ContentVersion @relation(fields: [testVersionId], references: [id], onDelete: Restrict)
+
+  @@map("typing_assessments")
+}
+
+model AssessmentAnalysisReceipt {
+  channel     String   @db.VarChar(8)
+  actorId     String   @map("actor_id") @db.Uuid
+  key         String   @db.Uuid
+  day         String   @db.Char(10)
+  fingerprint String   @db.Char(64)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@id([channel, actorId, key])
+  @@index([channel, day, actorId])
+  @@index([createdAt])
+  @@map("assessment_analysis_receipts")
+}
+
+model AssessmentAnalysisTrace {
+  id            String   @id @default(uuid()) @db.Uuid
+  requestId     String   @map("request_id") @db.Uuid
+  channel       String   @db.VarChar(8)
+  mode          String   @db.VarChar(8)
+  model         String   @db.VarChar(40)
+  promptVersion String   @map("prompt_version") @db.VarChar(40)
+  sourceRefs    String[] @map("source_refs")
+  durationMs    Int      @map("duration_ms")
+  status        String   @db.VarChar(24)
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([createdAt])
+  @@map("assessment_analysis_traces")
+}
+
+enum ModerationRequestKind {
+  ACCOUNT_HIDE
+  TEMPLATE_HIDE
+
+  @@map("moderation_request_kind")
+}
+
+enum ModerationRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  WITHDRAWN
+
+  @@map("moderation_request_status")
+}
+
+model ModerationRequest {
+  id               String                  @id @default(uuid()) @db.Uuid
+  kind             ModerationRequestKind
+  status           ModerationRequestStatus @default(PENDING)
+  requesterId      String                  @map("requester_id") @db.Uuid
+  templateId       String?                 @map("template_id") @db.Uuid
+  contentVersionId String?                 @map("content_version_id") @db.Uuid
+  reviewerId       String?                 @map("reviewer_id") @db.Uuid
+  reason           String                  @db.VarChar(500)
+  decisionReason   String?                 @map("decision_reason") @db.VarChar(500)
+  createdAt        DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
+  resolvedAt       DateTime?               @map("resolved_at") @db.Timestamptz(6)
+
+  requester      User            @relation("ModerationRequester", fields: [requesterId], references: [id], onDelete: Restrict)
+  reviewer       User?           @relation("ModerationReviewer", fields: [reviewerId], references: [id], onDelete: Restrict)
+  template       CustomTemplate? @relation(fields: [templateId], references: [id], onDelete: Restrict)
+  contentVersion ContentVersion? @relation(fields: [contentVersionId], references: [id], onDelete: Restrict)
+
+  @@index([requesterId, kind, templateId, createdAt, id], map: "moderation_requests_owner_idx")
+  @@index([status, createdAt, id], map: "moderation_requests_queue_idx")
+  @@map("moderation_requests")
 }
 
 model PracticeAttempt {
@@ -368,10 +537,46 @@ model PracticeAttempt {
   partialSnapshot PracticePartialSnapshot?
   finalizationRequests AttemptFinalizationRequest[]
   bestForProgress LessonProgress[]
+  templatePlayEvents TemplatePlayEvent[]
 
   @@index([userId, createdAt(sort: Desc), id(sort: Desc)])
   @@index([targetId, createdAt(sort: Desc)])
   @@map("practice_attempts")
+}
+
+model TemplatePlayEvent {
+  attemptId  String                @map("attempt_id") @db.Uuid
+  eventType  TemplatePlayEventType @map("event_type")
+  templateId String                @map("template_id") @db.Uuid
+  userId     String                @map("user_id") @db.Uuid
+  createdAt  DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  attempt  PracticeAttempt @relation(fields: [attemptId], references: [id], onDelete: Restrict)
+  template CustomTemplate  @relation(fields: [templateId], references: [id], onDelete: Restrict)
+  user     User            @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@id([attemptId, eventType])
+  @@index([templateId, eventType, userId])
+  @@map("template_play_events")
+}
+
+model TemplateReport {
+  id               String               @id @default(uuid()) @db.Uuid
+  templateId       String               @map("template_id") @db.Uuid
+  contentVersionId String               @map("content_version_id") @db.Uuid
+  reporterId       String               @map("reporter_id") @db.Uuid
+  reasonCode       String               @map("reason_code") @db.VarChar(24)
+  description      String?              @db.VarChar(1000)
+  status           TemplateReportStatus @default(OPEN)
+  createdAt        DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  template CustomTemplate @relation(fields: [templateId], references: [id], onDelete: Restrict)
+  contentVersion ContentVersion @relation(fields: [contentVersionId], references: [id], onDelete: Restrict)
+  reporter User @relation(fields: [reporterId], references: [id], onDelete: Restrict)
+
+  @@index([reporterId, createdAt])
+  @@index([status, createdAt, id])
+  @@map("template_reports")
 }
 
 model PracticeResult {
@@ -465,4 +670,83 @@ model AuthRateLimit {
 
   @@index([windowStart])
   @@map("auth_rate_limits")
+}
+
+model AdminAuditLog {
+  id         String   @id @default(uuid()) @db.Uuid
+  actorId    String   @map("actor_id") @db.Uuid
+  action     String   @db.VarChar(80)
+  targetType String   @map("target_type") @db.VarChar(80)
+  targetId   String?  @map("target_id") @db.Uuid
+  beforeJson Json?    @map("before_json")
+  afterJson  Json?    @map("after_json")
+  requestId  String?  @map("request_id") @db.VarChar(100)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  actor User @relation("AuditActor", fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@index([actorId, createdAt(sort: Desc)])
+  @@index([targetType, targetId, createdAt(sort: Desc)])
+  @@map("admin_audit_logs")
+}
+
+model Theme {
+  id        String   @id @default(uuid()) @db.Uuid
+  themeKey  String   @unique @map("theme_key") @db.VarChar(40)
+  name      String   @db.VarChar(100)
+  tokensJson Json    @map("tokens_json")
+  isActive  Boolean  @default(false) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("themes")
+}
+
+model Banner {
+  id            String   @id @default(uuid()) @db.Uuid
+  title         String   @db.VarChar(200)
+  imageUrl      String   @map("image_url")
+  targetUrl     String?  @map("target_url")
+  status        PublicationStatus @default(DRAFT)
+  publishedFrom DateTime? @map("published_from") @db.Timestamptz(6)
+  publishedTo   DateTime? @map("published_to") @db.Timestamptz(6)
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("banners")
+}
+
+model SiteSetting {
+  key       String   @id @db.VarChar(80)
+  valueJson Json     @map("value_json")
+  updatedBy String   @map("updated_by") @db.Uuid
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("site_settings")
+}
+
+enum ShopItemCategory {
+  AVATAR
+  TAPPO
+  PAWS
+  THEME
+
+  @@map("shop_item_category")
+}
+
+model ShopItem {
+  id          String           @id @default(uuid()) @db.Uuid
+  key         String           @unique @db.VarChar(40)
+  category    ShopItemCategory
+  name        String           @db.VarChar(120)
+  description String?          @db.VarChar(400)
+  price       Int              @default(0)
+  active      Boolean          @default(true)
+  sortOrder   Int              @default(0) @map("sort_order")
+  configJson  Json             @default("{}") @map("config_json")
+  createdAt   DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime         @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([category, active, sortOrder])
+  @@map("shop_items")
 }

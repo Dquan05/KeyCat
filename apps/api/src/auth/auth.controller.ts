@@ -6,6 +6,7 @@ import {
   Inject,
   Post,
   Patch,
+  Query,
   Req,
   Res,
   UseGuards,
@@ -35,9 +36,11 @@ type RequestContext = {
 type CookieResponse = {
   cookie(name: string, value: string, options: Record<string, unknown>): void;
   clearCookie(name: string, options: Record<string, unknown>): void;
+  redirect(url: string): void;
 };
 
 const COOKIE_NAME = 'keycat-refresh';
+const GOOGLE_STATE_COOKIE = 'keycat-google-state';
 const cookieOptions = () => ({
   httpOnly: true,
   sameSite: 'lax',
@@ -92,12 +95,54 @@ export class AuthController {
     @Req() request: RequestContext,
     @Res({ passthrough: true }) response: CookieResponse,
   ) {
+    if (request.headers.origin !== undefined) checkCookieOrigin(request);
     const result = await this.auth.login(body, ipOf(request));
     response.cookie(COOKIE_NAME, result.refreshToken, cookieOptions());
     return envelope(
       { accessToken: result.accessToken, user: result.user },
       request,
     );
+  }
+
+  @Get('google')
+  googleStart(@Res() response: CookieResponse) {
+    const { webOrigin } = this.auth.getGoogleConfig();
+    const authData = this.auth.buildGoogleAuthUrl();
+    if (!authData) {
+      response.redirect(`${webOrigin}/login?oauthError=not_configured`);
+      return;
+    }
+    response.cookie(GOOGLE_STATE_COOKIE, authData.state, {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: process.env.WEB_ORIGIN?.startsWith('https://') || false,
+      path: '/api/v1/auth/google',
+      maxAge: 10 * 60_000,
+    });
+    response.redirect(authData.url);
+  }
+
+  @Get('google/callback')
+  async googleCallback(
+    @Query('code') code: string | undefined,
+    @Query('state') state: string | undefined,
+    @Req() request: RequestContext,
+    @Res() response: CookieResponse,
+  ) {
+    const { webOrigin } = this.auth.getGoogleConfig();
+    const expectedState = request.cookies?.[GOOGLE_STATE_COOKIE];
+    response.clearCookie(GOOGLE_STATE_COOKIE, { path: '/api/v1/auth/google' });
+    if (!code || !state || !expectedState || state !== expectedState) {
+      response.redirect(`${webOrigin}/login?oauthError=failed`);
+      return;
+    }
+    try {
+      const { refreshToken } = await this.auth.loginWithGoogleCode(code);
+      response.cookie(COOKIE_NAME, refreshToken, cookieOptions());
+      response.redirect(`${webOrigin}/dashboard`);
+    } catch {
+      response.redirect(`${webOrigin}/login?oauthError=failed`);
+    }
   }
 
   @Post('refresh')

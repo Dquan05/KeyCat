@@ -46,21 +46,22 @@
 | [CORE-05](#core-05) | Finish/abandon idempotent + progress | 2 | P0 | L | DONE |
 | [CORE-06](#core-06) | Speed Test TIME/WORDS API và preset | 2 | P0 | L | DONE |
 | [CORE-07](#core-07) | Dashboard, history và result reads | 2 | P0 | M | DONE |
+| [CORE-08](#core-08) | Một bài kiểm tra trình độ đầu vào theo D-10 | 4 | P1 | M | IN_REVIEW |
 | [FE-01](#fe-01) | Vertical slice Lesson hoàn chỉnh | 2 | P0 | L | DONE |
 | [FE-02](#fe-02) | Speed Test UI + settings cơ bản | 3 | P0 | M | DONE |
 | [FE-03](#fe-03) | Dashboard/history/profile UI | 3 | P0 | M | DONE |
-| [COMM-01](#comm-01) | Schema và API Templates private | 3 | P1 | L | TODO |
-| [COMM-02](#comm-02) | Template UI và submit review | 3 | P1 | M | TODO |
-| [COMM-03](#comm-03) | Admin moderation workflow | 3 | P1 | L | TODO |
-| [COMM-04](#comm-04) | Explore, report và template play counting | 3 | P1 | M | TODO |
-| [COMM-05](#comm-05) | 4 leaderboard chính sách SQL riêng | 4 | P1 | L | TODO |
-| [ADMIN-01](#admin-01) | Admin quản lý giáo trình và Speed config | 3 | P0 | L | TODO |
-| [ADMIN-02](#admin-02) | Admin users, audit, site/theme/banner | 4 | P1 | L | TODO |
-| [FE-04](#fe-04) | Explore, ranking và admin integration polish | 4 | P1 | M | TODO |
+| [COMM-01](#comm-01) | Schema và API Templates private | 3 | P1 | L | IN_REVIEW |
+| [COMM-02](#comm-02) | Template UI và submit review | 3 | P1 | M | IN_REVIEW |
+| [COMM-03](#comm-03) | Admin moderation workflow | 3 | P1 | L | IN_REVIEW |
+| [COMM-04](#comm-04) | Explore, report và template play counting | 3 | P1 | M | IN_REVIEW |
+| [COMM-05](#comm-05) | 4 leaderboard chính sách SQL riêng | 4 | P1 | L | IN_REVIEW |
+| [ADMIN-01](#admin-01) | Admin quản lý giáo trình và Speed config | 3 | P0 | L | IN_REVIEW |
+| [ADMIN-02](#admin-02) | Admin users, audit, site/theme/banner | 4 | P1 | L | IN_REVIEW |
+| [FE-04](#fe-04) | Explore, ranking và admin integration polish | 4 | P1 | M | IN_REVIEW |
 | [QA-01](#qa-01) | Unit + integration regression toàn bộ core | 4 | P0 | L | TODO |
-| [QA-02](#qa-02) | Security & privacy hardening | 4 | P0 | M | TODO |
-| [QA-03](#qa-03) | E2E full journeys và UX states | 4 | P0 | L | TODO |
-| [QA-04](#qa-04) | Performance probe, bug bash và freeze | 4 | P0 | M | TODO |
+| [QA-02](#qa-02) | Security & privacy hardening | 4 | P0 | M | IN_REVIEW |
+| [QA-03](#qa-03) | E2E full journeys và UX states | 4 | P0 | L | IN_REVIEW |
+| [QA-04](#qa-04) | Performance probe, bug bash và freeze | 4 | P0 | M | IN_REVIEW |
 | [DEP-01](#dep-01) | Triển khai staging và migration an toàn | 4 | P0 | L | TODO |
 | [DEP-02](#dep-02) | Production release/portfolio demo | 4 | P0 | M | TODO |
 | [DEP-03](#dep-03) | README, portfolio case study và bằng chứng | 4 | P0 | M | TODO |
@@ -162,7 +163,7 @@
 - **Ưu tiên / Độ khó / Kế hoạch:** P0 · M · Tuần 1.
 - **Decision gate cần PO xác nhận:** D-04.
 - **Tham chiếu:** PRD FR-03; Database §3.2; v3 §8.3.
-- **Trạng thái:** IN_REVIEW. Seed 6 bài gốc CC0-1.0, 2 bài mỗi Home/Top/Bottom với ngưỡng 20/90/16; seed hai lần không nhân bản và bài cuối published không có prerequisite. Catalog API fixture chưa thể chạy vì CORE-01 ngoài phạm vi, nên chưa xác minh hiển thị qua API.
+- **Trạng thái:** IN_REVIEW. Seed 9 bài gốc CC0-1.0 gồm hai bài mỗi Home/Top/Bottom và ba bài ôn tập Mixed Rows với ngưỡng 20/90/16. Kiểm thử gồm chạy seed hai lần và đọc lộ trình qua Catalog API. Bài cuối có thể bắt đầu trực tiếp.
 
 ### AUTH-01 — Đăng ký + email verification
 
@@ -296,6 +297,13 @@
 - **Tham chiếu:** PRD FR-06; API §4.
 - **Trạng thái:** DONE. GET history/stats/progress và owner attempt đọc result verified, chart theo ngày, best Lesson, weak-key khi đủ mẫu; HTTP integration kiểm completed/abandoned/expired, score abandoned=0, empty state, owner isolation và INTRO không kéo thấp WPM trung bình.
 
+### CORE-08 — Một bài kiểm tra trình độ đầu vào theo D-10
+
+- **Phạm vi:** Một đoạn gõ cố định, tự chọn. Member xem hai mốc kết quả trong hồ sơ riêng. Server xác minh proof, giữ bản tổng hợp gần nhất và tốt nhất theo phiên bản, dọn phiên test hết hạn.
+- **Dependencies:** AUTH-03, CORE-03, CORE-05, FE-01.
+- **Acceptance Criteria:** Cùng phiên bản trả cùng đoạn gõ. Chỉ chủ tài khoản xem kết quả. Lượt bỏ dở hoặc từ phiên bản đã thay thế giữ nguyên bản tổng hợp đang dùng. Test không ảnh hưởng quyền mở Lesson, Dashboard, lịch sử luyện và bảng xếp hạng.
+- **Trạng thái:** IN_REVIEW. Có schema, migration, API và UI theo D-10. HTTP integration trên PostgreSQL kiểm tra kết quả gần nhất và tốt nhất, quyền chủ tài khoản, gửi lại cùng khóa, dọn phiên hết hạn và việc đổi phiên bản khi đang làm bài. Playwright xác nhận luồng từ nút bắt đầu đến trang kết quả. Benchmark thuộc QA-04.
+
 ### FE-01 — Vertical slice Lesson hoàn chỉnh
 
 - **Mục tiêu:** Có demo đầu-cuối: login → lesson → gõ → kết quả.
@@ -342,7 +350,7 @@
 - **Ưu tiên / Độ khó / Kế hoạch:** P1 · L · Tuần 3.
 - **Decision gate cần PO xác nhận:** D-04, A-05.
 - **Tham chiếu:** PRD FR-07; Database §3.4; API §5.
-- **Trạng thái:** TODO.
+- **Trạng thái:** IN_REVIEW. API tạo, xem, liệt kê, sửa, clone, lưu trữ và luyện mẫu riêng đã có cho `TEXT` và `GAME_CONTENT`. Hai migration bổ sung chỉ mục và ràng buộc phiên bản công khai thuộc đúng target. Kiểm thử HTTP trên PostgreSQL xác nhận quyền chủ sở hữu, xung đột khi sửa đồng thời, phiên bản cũ vẫn luyện được, thứ tự TIME/WORDS, validation và kỷ lục cá nhân. `DB-02` và `AUTH-03` vẫn IN_REVIEW theo Definition of Done §2.1. Giao diện và gửi duyệt thuộc COMM-02.
 
 ### COMM-02 — Template UI và submit review
 
@@ -354,7 +362,7 @@
 - **Ưu tiên / Độ khó / Kế hoạch:** P1 · M · Tuần 3.
 - **Decision gate cần PO xác nhận:** —.
 - **Tham chiếu:** PRD FR-07; API §5.
-- **Trạng thái:** TODO.
+- **Trạng thái:** IN_REVIEW. Màn Mẫu của tôi hỗ trợ danh sách có lọc/sắp xếp, tạo, sửa, nhân bản, luyện và gửi duyệt bản đã lưu có xác nhận. PostgreSQL giữ đúng phiên bản đã gửi và giới hạn một yêu cầu chờ duyệt cho mỗi mẫu. HTTP test xác nhận phiên bản cũ bị từ chối, gửi lặp cùng phiên bản cho cùng yêu cầu, bản nháp mới vẫn có thể sửa và luyện, và yêu cầu không tự chuyển mẫu thành công khai. Playwright kiểm tra luồng chính, lỗi dữ liệu và bố cục 390 px. COMM-01 vẫn IN_REVIEW theo Definition of Done §2.1.
 
 ### COMM-03 — Admin moderation workflow
 
@@ -366,7 +374,7 @@
 - **Ưu tiên / Độ khó / Kế hoạch:** P1 · L · Tuần 3.
 - **Decision gate cần PO xác nhận:** D-07.
 - **Tham chiếu:** PRD FR-08/10; API §5.
-- **Trạng thái:** TODO.
+- **Trạng thái:** IN_REVIEW. Admin có danh sách và chi tiết đúng phiên bản gửi duyệt, có thể phê duyệt, từ chối hoặc ẩn bản công khai. D-07 giữ bản công khai cũ khi sửa, gửi hoặc từ chối bản nháp mới. PostgreSQL test xác nhận hai Admin xử lý đồng thời chỉ có một quyết định thành công, và audit ghi cùng giao dịch. Playwright kiểm tra thao tác duyệt và ẩn. COMM-01 và AUTH-03 còn IN_REVIEW theo Definition of Done §2.1.
 
 ### COMM-04 — Explore, report và template play counting
 
@@ -378,7 +386,7 @@
 - **Ưu tiên / Độ khó / Kế hoạch:** P1 · M · Tuần 3.
 - **Decision gate cần PO xác nhận:** D-06.
 - **Tham chiếu:** PRD FR-08; API §5.
-- **Trạng thái:** TODO.
+- **Trạng thái:** IN_REVIEW. Explore lọc, tìm, sắp xếp và phân trang trên phiên bản công khai đã duyệt. Guest chỉ nhận metadata theo D-06. Member có thể luyện đúng phiên bản và gửi báo cáo, Admin có hàng chờ báo cáo và lưu trạng thái với audit. PostgreSQL test xác nhận lượt xem không tăng bộ đếm, tự luyện không tăng Contributors và báo cáo có giới hạn riêng. Playwright kiểm tra luồng Guest, Member và Admin. COMM-03 vẫn IN_REVIEW theo Definition of Done §2.1.
 
 ### COMM-05 — 4 leaderboard chính sách SQL riêng
 
@@ -388,9 +396,9 @@
 - **Acceptance Criteria:** Không cộng nhiều lần cùng Lesson; không trộn SPEED với GAMES; scope time/config đúng; empty Games không giả dữ liệu.
 - **Test/Verification:** SQL integration seeded ranking fixtures, anti-farm tests.
 - **Ưu tiên / Độ khó / Kế hoạch:** P1 · L · Tuần 4.
-- **Decision gate cần PO xác nhận:** D-02,D-03.
+- **Decision gate:** D-02, D-03 và A-04 đã được duyệt.
 - **Tham chiếu:** PRD FR-08; API §6.
-- **Trạng thái:** TODO.
+- **Trạng thái:** IN_REVIEW. API xếp hạng dùng PostgreSQL và bốn quy tắc D-03. Fixture PostgreSQL kiểm điểm tốt nhất trong kỳ, đồng hạng, phân trang, hạng ngoài trang, cấu hình Speed Test và lọc tài khoản đình chỉ. HTTP integration kiểm Contributors giữ lượt của bản công khai cũ và loại lượt khi mẫu bị ẩn. Benchmark tải thuộc QA-04.
 
 ### ADMIN-01 — Admin quản lý giáo trình và Speed config
 
@@ -402,19 +410,20 @@
 - **Ưu tiên / Độ khó / Kế hoạch:** P0 · L · Tuần 3.
 - **Decision gate cần PO xác nhận:** D-01,D-02,D-04.
 - **Tham chiếu:** PRD FR-10; API §7.
-- **Trạng thái:** TODO.
+- **Trạng thái:** IN_REVIEW. API/UI quản trị Course/Section/Lesson/Speed config, draft/publish version và audit đã triển khai. HTTP integration trên PostgreSQL cục bộ xác nhận phiên mới dùng v2 và kết quả đã lưu từ v1 giữ nguyên, đồng thời kiểm RBAC, ordinal chọn tự do, Speed preset và archive. Playwright kiểm thao tác tạo Course với API mô phỏng. Chưa chuyển DONE vì dependency AUTH-03 vẫn IN_REVIEW theo Definition of Done §2.1.
 
 ### ADMIN-02 — Admin users, audit, site/theme/banner
 
 - **Mục tiêu:** Đủ công cụ vận hành trong phạm vi MVP.
 - **Phạm vi thực hiện:** Suspend/restore users + refresh revoke, audit browse, allowlisted site settings, theme/banner metadata; avatar/banner upload chỉ nếu bật; UI tối thiểu.
+- **Bổ sung local:** Yêu cầu ẩn tài khoản và mẫu công khai, hàng đợi quyết định của Admin, xóa mềm có thể phục hồi và quyền xem kết quả, audit của tài khoản đang ẩn.
 - **Dependencies:** ADMIN-01, AUTH-03; GOV-01 (D-08).
 - **Acceptance Criteria:** Member bị suspend không Start; không mất admin cuối; nhật ký hành động nhạy cảm; URL/banner và theme tokens validate; không lộ secrets.
 - **Test/Verification:** Admin E2E + permission/security tests.
 - **Ưu tiên / Độ khó / Kế hoạch:** P1 · L · Tuần 4.
 - **Decision gate cần PO xác nhận:** D-08.
 - **Tham chiếu:** PRD FR-10; API §7.
-- **Trạng thái:** TODO.
+- **Trạng thái:** IN_REVIEW. Suspend thu hồi refresh, bảo vệ Admin cuối, audit browse có cursor, site settings allowlist và theme/banner metadata + UI đã triển khai; upload tắt theo D-08 metadata scope. HTTP integration kiểm quyền, URL/token validation và dữ liệu trả về. Sau khi được mở khóa, Member đăng nhập và tạo phiên luyện mới được, đồng thời có sự kiện `USER_RESTORE` trong audit log. Chưa chuyển DONE vì ADMIN-01 và AUTH-03 chưa DONE theo Definition of Done §2.1.
 
 ### FE-04 — Explore, ranking và admin integration polish
 
@@ -426,7 +435,7 @@
 - **Ưu tiên / Độ khó / Kế hoạch:** P1 · M · Tuần 4.
 - **Decision gate cần PO xác nhận:** D-06.
 - **Tham chiếu:** PRD FR-08/10; Architecture §5.
-- **Trạng thái:** TODO.
+- **Trạng thái:** IN_REVIEW. Explore và báo cáo đã có trong các task trước. Trang xếp hạng gọi API thật và có bộ lọc kỳ, cấu hình Speed Test, phân trang, hạng cá nhân và trạng thái Games sắp ra mắt. Playwright với API mô phỏng xác nhận Guest đổi bảng và cấu hình Speed Test ở chiều rộng 390 px.
 
 ### QA-01 — Unit + integration regression toàn bộ core
 
@@ -450,7 +459,12 @@
 - **Ưu tiên / Độ khó / Kế hoạch:** P0 · M · Tuần 4.
 - **Decision gate cần PO xác nhận:** D-05,D-08,A-02.
 - **Tham chiếu:** PRD NFR §7; Architecture §7; API §10.
-- **Trạng thái:** TODO.
+- **Trạng thái:** IN_REVIEW. API thêm `Cache-Control: no-store` và áp dụng kiểm tra Origin cho đăng nhập khi trình duyệt gửi header. HTTP integration xác nhận Origin khác bị từ chối khi đăng nhập, refresh và logout, preflight không được cấp CORS, cookie có `Secure` với cấu hình HTTPS và logout thu hồi access token. Các test RBAC, cross-owner, validation nội dung và rate limit tiếp tục qua.
+
+  - Trình duyệt dọn dữ liệu gõ tạm khi hoàn thành, bỏ phiên, dọn phiên hết hạn, đăng xuất hoặc đổi mật khẩu. Kiểm thử Playwright xác nhận dọn đúng khóa và tiếp tục khôi phục được phiên đang hoạt động sau reload.
+  - Vá `react-router`, `cross-spawn`, `effect` và `minimatch` trong lockfile. Cài `--frozen-lockfile` và `pnpm audit` qua. Quét mẫu credential phổ biến trên tệp repo và xác nhận các tệp `.env` cục bộ bị Git bỏ qua.
+  - Sau bản vá, 17 test API PostgreSQL, 5 test web và 21 test Playwright qua. Luồng tiếp nhận email và đăng nhập chạy qua trên Chrome cùng Web/API/PostgreSQL/Mailpit cục bộ. Build, lint và kiểm tra format của các tệp code thay đổi qua.
+  - Kiểm tra trên domain HTTPS, reverse proxy và SMTP production thuộc A-02 khi triển khai. Lượt benchmark D-09 đã dùng ở QA-04. Mọi lần chạy tải tiếp theo cần người yêu cầu duyệt.
 
 ### QA-03 — E2E full journeys và UX states
 
@@ -462,19 +476,25 @@
 - **Ưu tiên / Độ khó / Kế hoạch:** P0 · L · Tuần 4.
 - **Decision gate cần PO xác nhận:** —.
 - **Tham chiếu:** PRD FR-01…FR-10, §9.
-- **Trạng thái:** TODO.
+- **Trạng thái:** IN_REVIEW. `full-journey.spec.ts` đạt trên Chrome với Web, API, PostgreSQL 17 và Mailpit cục bộ. Luồng kiểm tra đăng ký, xác minh email, Lesson, Speed WORDS, bài đầu vào, công bố mẫu và duyệt ẩn đúng mẫu. Admin duyệt gỡ tài khoản, xem kết quả được giữ lại và khôi phục. Member đăng nhập lại, giữ avatar đã chọn, còn mẫu bị ẩn bằng quyết định riêng vẫn ẩn. Escape/Tab và trạng thái Games cũng được xác minh. FE-04 và QA-01 vẫn là dependency nghiệm thu.
 
 ### QA-04 — Performance probe, bug bash và freeze
 
 - **Mục tiêu:** Xác định thực tế hiệu năng, chốt release.
-- **Phạm vi thực hiện:** Đo FPS khi gõ và API p95 trên profile/tải được duyệt; sửa lỗi ưu tiên; freeze scope; ghi known issues không che giấu.
+- **Phạm vi thực hiện:** Đo FPS khi gõ bằng Chrome trên Windows 11. Đối chiếu mốc 30 FPS, mục tiêu 60 FPS và p95 API đọc dưới 500 ms ở tải chuẩn 50 người dùng. Đo tải đỉnh 90 người dùng trong cùng lượt. Hỏi người yêu cầu trước mọi lượt chạy tải tiếp theo. Sửa lỗi ưu tiên, freeze scope và ghi known issues.
 - **Dependencies:** QA-03; GOV-01 (D-09).
 - **Acceptance Criteria:** Có số đo và điều kiện test; không claim 60fps/p95 trước đo; blocker closed hoặc release NO-GO.
 - **Test/Verification:** Lighthouse/manual performance capture + API load smoke + release checklist.
 - **Ưu tiên / Độ khó / Kế hoạch:** P0 · M · Tuần 4.
 - **Decision gate cần PO xác nhận:** D-09.
 - **Tham chiếu:** PRD NFR §7; Architecture §8–9.
-- **Trạng thái:** TODO.
+- **Trạng thái:** IN_REVIEW. Đã dùng lượt benchmark D-09 đầu tiên ngày 10/12/2026. Lượt chạy trên Windows build 26300, Chrome 158.0.8127.109 headless, Intel Core i5-12450HX, 12 GiB RAM. Frontend dùng bản build production qua Vite Preview, API và PostgreSQL 17 chạy cục bộ.
+
+  - Dữ liệu gồm 90 Member giả lập, 30 mẫu công khai và 2.340 kết quả giả lập. Đo sáu API đọc gồm Explore, Lessons, Dashboard và ba bảng xếp hạng đang có kết quả.
+  - Chrome ghi nhận 56,2 FPS qua `requestAnimationFrame` khi gõ 100 ký tự của bài đầu vào trong khoảng 4,66 giây. p95 khoảng cách khung hình là 18,2 ms. Mốc 30 FPS đạt, mục tiêu 60 FPS còn thiếu 3,8 FPS trong phép đo này.
+  - Tải chuẩn 50 người đọc trong 12 giây: 596 phản hồi thành công, 0 lỗi, p95 tổng 24,6 ms. Endpoint cao nhất là bảng Lessons với p95 33,2 ms.
+  - Tải đỉnh 90 người đọc trong 12 giây: 1.073 phản hồi thành công, 0 lỗi, p95 tổng 24,8 ms. Endpoint cao nhất là bảng Lessons với p95 30,1 ms.
+  - Mỗi người dùng giả lập gửi khoảng một yêu cầu mỗi giây. Các yêu cầu Member dùng chung một tài khoản fixture. FPS được đo trước hai pha API. Số đo áp dụng cho cấu hình cục bộ trên. Việc nghiệm thu và chốt phạm vi phát hành còn chờ review. Mọi lần đo tải tiếp theo cần người yêu cầu duyệt.
 
 ### DEP-01 — Triển khai staging và migration an toàn
 
@@ -542,7 +562,7 @@ Không tự chỉnh trạng thái task thành DONE nếu không có bằng chứ
 
 ## 6. Không có trong backlog MVP
 
-- Không Guest Practice/Guest Speed Test, không lesson prerequisite/unlock hoặc placement test.
+- Không Guest Practice/Guest Speed Test hoặc lesson prerequisite/unlock. Bài kiểm tra trình độ cố định theo D-10 là tự chọn.
 - Không AI, OAuth/MFA, Balloon Pop/Space Shooter playable, mobile/IME-scored typing, keyboard layouts ngoài US QWERTY.
 - Không Redis/queue/microservices/Kubernetes, không build game engine plugin trong MVP.
 - Không tự giảm 10 phân hệ hoặc cắt Should Have khỏi MVP v3.0; mọi release rút gọn cần quyết định D-10 của PO.

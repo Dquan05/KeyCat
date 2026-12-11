@@ -1,11 +1,19 @@
 import { apiRequest } from '../auth/auth-api';
 
-export type Mode = 'LESSON' | 'SPEED_TIME' | 'SPEED_WORDS';
+export type Mode =
+  | 'LESSON'
+  | 'SPEED_TIME'
+  | 'SPEED_WORDS'
+  | 'TEMPLATE_TEXT'
+  | 'TEMPLATE_GAME_CONTENT'
+  | 'ASSESSMENT';
 export type Result = {
   verified: boolean;
   eligibleForRanking: boolean;
   effectiveWpm: number | null;
   firstTryAccuracy: number | null;
+  scoredCorrectCount?: number | null;
+  fishEarned?: number;
   score: number | null;
   stars: number | null;
   passed: boolean | null;
@@ -17,8 +25,13 @@ export type Attempt = {
   mode: Mode;
   status: string;
   content: { kind: string; text: string };
-  configSnapshot: { preset?: number; keyboardLayout: string };
+  configSnapshot: {
+    preset?: number;
+    speedMode?: 'TIME' | 'WORDS';
+    keyboardLayout: string;
+  };
   expiresAt: string;
+  publicTemplateId?: string;
 };
 export type AttemptRead = {
   attemptId: string;
@@ -27,13 +40,45 @@ export type AttemptRead = {
   status: string;
   result: Result | null;
   expiresAt: string;
+  publicTemplateId?: string | null;
+  recorded?: boolean;
 };
 
-export async function startAttempt(targetId: string, mode: Mode) {
+export type AssessmentResult = {
+  completedAt: string;
+  effectiveWpm: number;
+  firstTryAccuracy: number;
+  durationMs: number;
+  correctCharacters: number;
+  keyErrors: { key: string; attempts: number; mistakes: number }[];
+};
+export type Assessment = {
+  analysisAvailable?: boolean;
+  targetId: string;
+  testVersionId: string;
+  scoringVersion: string;
+  latest: AssessmentResult | null;
+  best: AssessmentResult | null;
+};
+
+export async function getAssessment() {
+  return (await apiRequest<Assessment>('/typing-assessment')).data;
+}
+
+export async function startAttempt(
+  targetId: string,
+  mode: Mode,
+  publicContentVersionId?: string,
+) {
   return (
     await apiRequest<Attempt>('/practice/attempts', {
       method: 'POST',
-      body: { targetId, requestedMode: mode, deviceSupported: true },
+      body: {
+        targetId,
+        requestedMode: mode,
+        deviceSupported: true,
+        ...(publicContentVersionId ? { publicContentVersionId } : {}),
+      },
     })
   ).data;
 }

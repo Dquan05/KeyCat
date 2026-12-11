@@ -1,18 +1,10 @@
-import { config } from 'dotenv';
-import { resolve } from 'node:path';
 import { PrismaPg } from '@prisma/adapter-pg';
+import { loadApiEnv } from '../src/config/env-files';
 import { PrismaClient } from '../src/generated/prisma/client';
 import { seedLessons } from '../src/seed/lesson-seed';
 import { seedSpeedConfigs } from '../src/seed/speed-seed';
 
-config({
-  path: resolve(
-    __dirname,
-    '../../..',
-    process.env.KEYCAT_ENV_FILE || '.env.local',
-  ),
-  quiet: true,
-});
+loadApiEnv();
 
 async function main(): Promise<void> {
   const databaseUrl = process.env.DATABASE_URL;

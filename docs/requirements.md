@@ -217,7 +217,7 @@ KeyCat là website luyện gõ phím 10 ngón, gồm giáo trình có cấu trú
 
 **Yêu cầu**
 - FR-07.1 Member tạo, xem, chỉnh sửa, clone và lưu Template PRIVATE loại TEXT hoặc GAME_CONTENT; có giới hạn nội dung và quyền sở hữu.
-- FR-07.2 GAME_CONTENT chỉ cho chỉnh nội dung đầu vào và trường cấu hình được cho phép, không cho nhập mã thực thi hoặc thay đổi rule/score/engine.
+- FR-07.2 Trong MVP, `GAME_CONTENT` là biến thể nội dung của Speed Test chính thức. Member nhập nội dung theo thứ tự và chọn preset TIME/WORDS đã duyệt theo D-02. Phiên luyện giữ nguyên thứ tự từ hoặc câu trong phiên bản đã chọn. Màn hình chơi hiển thị thành tích cá nhân tốt nhất theo cấu hình Speed Test chính thức hoặc theo phiên bản mẫu và preset tương ứng. Mã thực thi và các trường thay đổi luật chơi, cách tính điểm hoặc engine bị từ chối. Giới hạn dữ liệu theo A-05 trong decision log.
 - FR-07.3 Mỗi lần cập nhật nội dung sau công bố tạo phiên bản mới, không thay đổi nội dung mà phiên luyện trước đó đã sử dụng.
 - FR-07.4 Member gửi **một phiên bản xác định** để Admin xét duyệt. Trạng thái gồm PRIVATE/DRAFT, PENDING_REVIEW, APPROVED_PUBLISHED, REJECTED, HIDDEN/ARCHIVED khi phù hợp.
 - FR-07.5 Thành viên có thể xem trước/luyện mẫu thuộc quyền của mình; chỉ mẫu public được duyệt mới có thể dùng công khai.
@@ -232,11 +232,11 @@ KeyCat là website luyện gõ phím 10 ngón, gồm giáo trình có cấu trú
 ### FR-08 — Explore, Community & Leaderboards (M08)
 
 **Yêu cầu**
-- FR-08.1 Explore chỉ liệt kê mẫu APPROVED_PUBLISHED, hỗ trợ tìm/lọc theo loại, sắp xếp mới/cũ/phổ biến và phân trang.
+- FR-08.1 Explore chỉ liệt kê phiên bản mẫu đã được duyệt và đang công khai, hỗ trợ tìm theo tên mẫu hoặc tác giả, lọc theo loại, sắp xếp mới/cũ/phổ biến và phân trang. Guest có thể xem danh sách và metadata công khai theo D-06.
 - FR-08.2 Trang mẫu hiển thị tên/tác giả/loại và số liệu sử dụng hợp lệ; có chức năng báo cáo nội dung vi phạm.
 - FR-08.3 Chỉ phiên luyện bắt đầu hợp lệ được tính lượt bắt đầu; hoàn tất được xác minh mới tính lượt hoàn tất; chỉ xem trang không được tăng usage count.
 - FR-08.4 Hiển thị bốn nhóm leaderboard riêng: Lessons, Speed Test, Contributors và Games (Games chưa có game engine ở MVP phải hiển thị rỗng/sắp ra mắt).
-- FR-08.5 Quy tắc thành tích: Lessons dùng thành tích tốt nhất của từng Lesson; Speed Test dùng best verified Effective WPM theo nhóm so sánh; Contributors dùng người chơi duy nhất đã hoàn tất mẫu public hợp lệ (không tính tác giả tự luyện); Games dùng metric riêng sau khi có game mở rộng.
+- FR-08.5 Quy tắc thành tích: Lessons dùng thành tích tốt nhất của từng Lesson; Speed Test dùng Effective WPM đã xác minh cao nhất theo nhóm so sánh của cấu hình chính thức KeyCat; Contributors dùng người chơi duy nhất đã hoàn tất mẫu public hợp lệ (không tính tác giả tự luyện); Games dùng metric riêng sau khi có game mở rộng. Kết quả `GAME_CONTENT` dùng cho kỷ lục cá nhân và lượt chơi hợp lệ của mẫu public theo chính sách Contributors.
 - FR-08.6 Hỗ trợ khoảng thời gian xếp hạng theo chính sách công bố; không trộn tổng điểm toàn thời gian với bảng theo tuần/tháng.
 
 **AC**
@@ -249,9 +249,10 @@ KeyCat là website luyện gõ phím 10 ngón, gồm giáo trình có cấu trú
 ### FR-09 — Profile, Security & Settings (M09)
 
 **Yêu cầu**
-- FR-09.1 Member xem/cập nhật thông tin hồ sơ được phép, avatar nếu hỗ trợ tải lên, và đổi mật khẩu sau xác thực phù hợp.
+- FR-09.1 Member xem/cập nhật thông tin hồ sơ được phép, chọn ảnh đại diện từ bộ ảnh có sẵn và đổi mật khẩu sau xác thực phù hợp.
 - FR-09.2 Lưu tùy chọn VI/EN, theme, font/cỡ chữ luyện, hiển thị bàn phím/bàn tay và các cấu hình luyện được hỗ trợ.
 - FR-09.3 Tùy chọn được giữ qua phiên đăng nhập; dữ liệu cá nhân không hiển thị trái phép.
+- FR-09.4 Member nhận 10 Cá cho lần đầu đạt mỗi Lesson có nội dung gõ kể từ khi tính năng Ví Cá có hiệu lực. Kết quả chưa xác minh, bài giới thiệu và các chế độ khác không cấp Cá. Member dùng Cá để mở khóa avatar Mèo Mây (30 Cá) hoặc Mèo Sao (60 Cá), sau đó có thể trang bị avatar đã sở hữu.
 
 **AC**
 - **Given** Member chọn theme/font hợp lệ, **When** lưu và đăng nhập lại, **Then** cài đặt tương ứng được khôi phục.
@@ -267,6 +268,7 @@ KeyCat là website luyện gõ phím 10 ngón, gồm giáo trình có cấu trú
 - FR-10.4 Admin xem, khóa/mở khóa tài khoản theo quyền; tài khoản bị suspend không được tiếp tục tạo phiên luyện và phiên đăng nhập duy trì phải được xử lý phù hợp.
 - FR-10.5 Admin quản lý theme/banner cơ bản và các giới hạn hệ thống trong danh sách cho phép; mọi hành động nhạy cảm có nhật ký audit.
 - FR-10.6 Không cho nội dung do Member hoặc dữ liệu trên client tự ý cấp quyền Admin hay sửa audit.
+- FR-10.7 Member có thể gửi và rút yêu cầu gỡ tài khoản hoặc ẩn mẫu công khai của mình. Admin xử lý đúng phiên bản mẫu, xóa mềm và khôi phục tài khoản theo trạng thái trước khi ẩn. Trong thời gian tài khoản bị ẩn, chỉ Admin xem được kết quả và nhật ký được lưu lại.
 
 **AC**
 - **Given** Admin xuất bản Lesson v2, **When** xem lại kết quả từ v1, **Then** kết quả cũ không thay đổi và phiên mới dùng nội dung hiện hành.
@@ -361,7 +363,7 @@ KeyCat là website luyện gõ phím 10 ngón, gồm giáo trình có cấu trú
 | NFR-SEC-03 | Security | Sử dụng HTTPS khi triển khai; xử lý cookie/CSRF/CORS theo kiến trúc domain thực tế; không lộ token/password trong log. | Must / MVP |
 | NFR-SEC-04 | Privacy | Chỉ xử lý bằng chứng phím trong vùng practice, có chính sách thời hạn lưu và quyền truy cập; không triển khai keylogging toàn trang. | Must / MVP |
 | NFR-PERF-01 | Performance | Gõ và phản hồi ký tự hoạt động cục bộ, không phụ thuộc round-trip mạng cho mỗi phím. | Must / MVP |
-| NFR-PERF-02 | Performance | **Mục tiêu thiết kế đề xuất từ v3.0:** trải nghiệm tương tác hướng đến 60 FPS trên desktop phổ thông; API đọc phổ biến p95 dưới 500 ms ở tải demo được định nghĩa và đo kiểm. Không được coi là cam kết khi chưa benchmark. | Should / MVP, kiểm chứng trước nghiệm thu |
+| NFR-PERF-02 | Performance | **D-09:** máy văn phòng Windows 11 với Chrome, mốc 30 FPS khi gõ, hướng tới 60 FPS. API đọc phổ biến có mục tiêu p95 dưới 500 ms ở tải chuẩn 50 người dùng đồng thời. Một lượt đo gồm tải chuẩn và tải đỉnh 90 người dùng. Mọi lần chạy tải tiếp theo cần người yêu cầu duyệt. | Should / MVP, kiểm chứng trước nghiệm thu |
 | NFR-REL-01 | Reliability | Finish, update progress, publish và moderation không có trạng thái nửa chừng; retry không tạo kết quả trùng. | Must / MVP |
 | NFR-REL-02 | Reliability | Có phương án backup/restore và xử lý lỗi mạng; mục tiêu backup hằng ngày/kiểm tra restore là **đề xuất vận hành từ v3.0**. | Should / MVP |
 | NFR-USE-01 | Usability | Giao diện nhất quán, vùng gõ nổi bật, phản hồi dễ nhận biết, loading/error/empty states rõ ràng; VI/EN và Light/Dark. | Must / MVP |
@@ -388,14 +390,15 @@ KeyCat là website luyện gõ phím 10 ngón, gồm giáo trình có cấu trú
 | Templates TEXT/GAME_CONTENT và gửi duyệt | **Should Have** | Có | Có trong MVP v3.0, triển khai sau core |
 | Admin moderation/Explore/report | **Should Have** | Có | Có trong MVP v3.0 |
 | Four-board leaderboard | **Should Have** | Có | Games board empty/coming soon |
-| Profile/settings/avatar tùy chọn | **Should Have** | Có | Avatar tải lên nếu bật |
+| Profile/settings/avatar | **Should Have** | Có | Ảnh đại diện chọn từ bộ ảnh có sẵn theo D-08 |
 | Admin theme/banner/site settings/audit chi tiết | **Should Have** | Có | Audit hành động nhạy cảm là bắt buộc |
 | UI mascot mèo minh họa ở trạng thái phụ | **Could Have** | Có thể trong MVP | Chỉ yếu tố thương hiệu; không che vùng gõ |
 | OAuth Google/Apple, MFA | **Won't Have (MVP)** | Không | EXT |
 | AI sinh bài, AI CMS, khuyến nghị AI | **Won't Have (MVP)** | Không | EXT |
 | Balloon Pop, Space Shooter, game engine/plugin mới | **Won't Have (MVP)** | Không | EXT |
 | Telex/VNI, IME tiếng Việt được chấm, layout khác US QWERTY | **Won't Have (MVP)** | Không | EXT |
-| Placement test, khóa bài, unlock prerequisite | **Won't Have** | Không | Bị loại bởi quyết định sản phẩm v3.0, không tự đưa lại |
+| Một bài kiểm tra trình độ đầu vào cố định | **Should Have** | Có | Tự chọn theo D-10. Lưu lần gần nhất và tốt nhất trong hồ sơ riêng. |
+| Khóa bài và mở khóa theo bài tiên quyết hoặc kết quả test | **Won't Have** | Không | Member tự chọn mọi Lesson đã xuất bản. |
 | Guest practice/Guest Speed Test/guest claim | **Won't Have** | Không | Bị loại bởi quyết định sản phẩm v3.0 |
 | Redis leaderboard/cache, recommendation, tournaments | **Won't Have (MVP)** | Không | Chỉ cân nhắc khi có nhu cầu mở rộng |
 | Streak, heatmap tiến độ nâng cao, xuất dữ liệu nâng cao | **Won't Have (MVP)** | Không | EXT |
@@ -417,21 +420,21 @@ Một module được coi là đạt nghiệm thu khi:
 
 ## 10. Điểm cần Product Owner phê duyệt trước khi triển khai
 
-> Bảng dưới là danh sách vấn đề gốc. D-01, D-02, D-04, D-05 và phần Auth của D-08 đã được duyệt ngày 16/11/2026; giá trị chính thức nằm trong [`decision-log.md`](./decision-log.md). Các mục còn lại vẫn mở.
+> Bảng dưới ghi các vấn đề gốc. Trạng thái và phạm vi đã duyệt của từng quyết định nằm trong [`decision-log.md`](./decision-log.md).
 
 | ID | Vấn đề chưa khóa | Lựa chọn/hướng đề xuất để duyệt | Tác động |
 |---|---|---|---|
 | D-01 | **Công thức Score, ngưỡng sao, điều kiện Passed** | Bản v3.0 đề xuất score theo Effective WPM và first-try accuracy, sao tối đa 5; cần khóa chính sách/version chính thức trước khi code. | Chấm điểm và ranking |
 | D-02 | **Speed Test presets và tiêu chí so sánh [APPROVED 16/11/2026]** | TIME 60/120 giây; WORDS 25/50/100 từ. Ranked khi hoàn tất preset và không mất focus; chỉ so cùng mode, preset, punctuation/numbers và word pool version. | UI và Speed leaderboard |
-| D-03 | **Khoảng xếp hạng** | Chốt weekly/monthly/all-time, ranh giới timezone và các quy tắc tie-break chính thức. | Rank công bằng |
+| D-03 | **Khoảng và cách xếp hạng** | Mọi thời điểm, Tuần và Tháng theo `Asia/Ho_Chi_Minh`. Quy tắc đồng hạng, hạng cá nhân và lượt từ phiên bản mẫu công khai cũ theo decision log. | Rank công bằng |
 | D-04 | **Giới hạn content và nguồn học liệu** | Chốt min/max ký tự Template, tập ký tự hợp lệ, nguồn/giấy phép word pool, số lượng Lesson seed ban đầu. | Validation và phát hành |
 | D-05 | **Chính sách phiên luyện và bằng chứng** | Chốt thời hạn attempt/retry offline, giới hạn kích thước event log, retention, quy tắc thời gian/tạm dừng/focus. | Scoring, privacy, reliability |
-| D-06 | **Quyền Guest xem công khai** | Chọn Guest xem metadata Explore/leaderboard ở mức nào; dù chọn gì Guest vẫn không được Start. | UX và phân quyền |
-| D-07 | **Template public khi có bản sửa mới** | Xác nhận giữ v1 đang public cho đến khi v2 duyệt, hay gỡ ngay theo thao tác owner; bản v3.0 cho phép policy này. | Moderation |
+| D-06 | **Quyền Guest xem công khai [APPROVED 08/12/2026]** | Guest xem danh sách và metadata Explore cùng bảng xếp hạng công khai. Xem nội dung luyện, báo cáo hoặc Start cần đăng nhập. | UX và phân quyền |
+| D-07 | **Template public khi có bản sửa mới [APPROVED 08/12/2026]** | Giữ v1 công khai trong khi v2 là bản nháp hoặc chờ duyệt. Chỉ chuyển sang v2 khi phiên bản đó được phê duyệt. | Moderation |
 | D-08 | **Account/asset/form limits** | Chốt password policy, thời hạn verify/reset/session, quota gửi mail/template, giới hạn kích cỡ/định dạng avatar/banner. | Security và validation |
-| D-09 | **Kỳ vọng hiệu năng/thiết bị** | Xác định profile máy desktop và tải demo để đo mục tiêu 60 FPS và API p95 < 500 ms (đề xuất trong v3.0). | NFR acceptance |
-| D-10 | **Phạm vi release đầu tiên** | Xác nhận giữ đủ 10 module của MVP v3.0 hay phê duyệt một bản release rút gọn trong cùng dự án. | Ưu tiên và kế hoạch |
-| D-11 | **Tên sản phẩm KeyCat** | Xác nhận tên hiển thị chính thức và kiểm tra thương hiệu/domain trước khi công bố. | Brand/launch |
+| D-09 | **Kỳ vọng hiệu năng/thiết bị** | Windows 11 với Chrome trên máy văn phòng, 30 FPS khi luyện gõ, hướng tới 60 FPS. p95 API đọc dưới 500 ms ở 50 người dùng đồng thời. Cùng lượt đo có mức tải đỉnh 90. | NFR acceptance |
+| D-10 | **Phạm vi release đầu tiên** | Ưu tiên luyện gõ và Speed Test. Dời tạo mới `GAME_CONTENT` và giữ dữ liệu đã có. Một bài test đầu vào cố định, tự chọn, lưu lần gần nhất và tốt nhất. | Ưu tiên và kế hoạch |
+| D-11 | **Tên sản phẩm** | Tên hiển thị `ketycat` đã được duyệt. Việc tích hợp logo và chọn domain thực hiện ở bước tương ứng. | Brand/launch |
 
 ## 11. Traceability và quản trị thay đổi
 

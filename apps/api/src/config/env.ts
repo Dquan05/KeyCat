@@ -1,14 +1,6 @@
-import { config } from 'dotenv';
-import { resolve } from 'node:path';
+import { loadApiEnv } from './env-files';
 
-config({
-  path: resolve(
-    __dirname,
-    '../../../..',
-    process.env.KEYCAT_ENV_FILE || '.env',
-  ),
-  quiet: true,
-});
+loadApiEnv();
 
 export type AppConfig = {
   databaseUrl: string;

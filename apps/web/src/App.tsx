@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { BrowserRouter, Link, Outlet, Route, Routes } from 'react-router';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { BrowserRouter, Link, Route, Routes } from 'react-router';
 import { RequireSession, type Session } from './RequireSession';
 import {
   ChangePasswordPage,
@@ -14,195 +14,47 @@ import { logout, restoreSession, type Account } from './auth/auth-api';
 import { apiRequest } from './auth/auth-api';
 import { LessonsPage, LessonDetailPage } from './lessons/LessonPages';
 import { SpeedPage } from './speed/SpeedPage';
-import { PracticePage, ResultPage } from './practice/PracticePages';
+import { AdminResourcePage } from './admin/AdminPage';
+import { AdminOverviewPage } from './admin/AdminOverviewPage';
+import { adminResources, type AdminArea } from './admin/admin-navigation';
+import { AdminHideRequestsPage } from './admin/AdminHideRequestsPage';
+import { AdminTemplateReviewsPage } from './admin/AdminTemplateReviewsPage';
+import { ExplorePage, ExploreTemplatePage } from './explore/ExplorePages';
+import { LeaderboardsPage } from './leaderboards/LeaderboardsPage';
+import { TemplatePage, TemplatesPage } from './templates/TemplatesPages';
+import { clearPracticeStorage, PracticePage } from './practice/PracticePages';
+import { TypingAssessmentPage } from './practice/TypingAssessmentPage';
 import { DashboardPage, HistoryPage } from './progress/ProgressPages';
 import { LocaleContext, useT } from './Locale';
+import { PublicShell, WorkspaceShell } from './components/SiteShell';
+import { LandingPage } from './components/LandingPage';
+import { ShopLoadoutProvider } from './cat-house/shop-context';
 import {
   ProfilePage,
   defaultSettings,
   type Settings,
 } from './profile/ProfilePage';
 
-type HealthState = 'loading' | 'ok' | 'error';
+const AdminAssessmentAiPage = lazy(async () => ({
+  default: (await import('./admin/AdminAssessmentAiPage'))
+    .AdminAssessmentAiPage,
+}));
+const AdminShopItemsPage = lazy(async () => ({
+  default: (await import('./admin/AdminShopItemsPage')).AdminShopItemsPage,
+}));
+const CatHousePage = lazy(async () => ({
+  default: (await import('./cat-house/CatHousePage')).CatHousePage,
+}));
+const ResultPage = lazy(async () => ({
+  default: (await import('./practice/ResultPage')).ResultPage,
+}));
 
-function Shell({
-  area,
-  session,
-  onLogout,
-  settings,
-  onSettings,
-}: {
-  area: 'public' | 'member' | 'admin';
-  session: Session | null;
-  onLogout: () => Promise<void>;
-  settings: Settings;
-  onSettings: (value: Settings) => void;
-}) {
-  const [logoutError, setLogoutError] = useState(false);
-  const [appearanceError, setAppearanceError] = useState(false);
+function RouteLoading() {
   const t = useT();
-  async function changeAppearance(next: Settings) {
-    setAppearanceError(false);
-    try {
-      if (session) {
-        onSettings(
-          (
-            await apiRequest<Settings>('/me/settings', {
-              method: 'PATCH',
-              body: next,
-            })
-          ).data,
-        );
-      } else {
-        onSettings(next);
-        localStorage.setItem('keycat-guest-appearance', JSON.stringify(next));
-      }
-    } catch {
-      setAppearanceError(true);
-    }
-  }
   return (
-    <div className="shell">
-      <a className="skip-link" href="#main-content">
-        {t('skip')}
-      </a>
-      <header className="site-header">
-        <Link className="brand" to="/" aria-label="KeyCat, về trang chủ">
-          KeyCat
-        </Link>
-        <nav aria-label={t('navLabel')}>
-          <Link to="/">{t('home')}</Link>
-          {session ? (
-            <Link to="/dashboard">{t('dashboard')}</Link>
-          ) : (
-            <Link to="/register">{t('register')}</Link>
-          )}
-          {session && (
-            <>
-              <Link to="/lessons">{t('lessons')}</Link>
-              <Link to="/speed-test">Speed Test</Link>
-              <Link to="/history">{t('history')}</Link>
-              <Link to="/profile">{t('profile')}</Link>
-            </>
-          )}
-          {session ? (
-            <Link to="/settings/password">{t('password')}</Link>
-          ) : (
-            <Link to="/login">{t('login')}</Link>
-          )}
-          {area === 'admin' && <Link to="/admin">{t('admin')}</Link>}
-          {session && (
-            <button
-              type="button"
-              className="nav-button"
-              onClick={() => {
-                setLogoutError(false);
-                void onLogout().catch(() => setLogoutError(true));
-              }}
-            >
-              {t('logout')}
-            </button>
-          )}
-          <label className="header-setting">
-            {t('language')}
-            <select
-              aria-label="Interface language"
-              value={settings.uiLanguage}
-              onChange={(event) =>
-                void changeAppearance({
-                  ...settings,
-                  uiLanguage: event.target.value as Settings['uiLanguage'],
-                })
-              }
-            >
-              <option value="vi">VI</option>
-              <option value="en">EN</option>
-            </select>
-          </label>
-          <button
-            type="button"
-            className="nav-button"
-            aria-label={t('theme')}
-            onClick={() =>
-              void changeAppearance({
-                ...settings,
-                theme: settings.theme === 'light' ? 'dark' : 'light',
-              })
-            }
-          >
-            {settings.theme === 'light' ? 'Dark' : 'Light'}
-          </button>
-        </nav>
-      </header>
-      {logoutError && (
-        <p className="notice notice-error" role="alert">
-          {t('logoutFailure')}
-        </p>
-      )}
-      {appearanceError && (
-        <p className="notice notice-error" role="alert">
-          {t('appearanceFailure')}
-        </p>
-      )}
-      <main id="main-content">
-        <Outlet />
-      </main>
-      <footer>KeyCat · {t('footer')}</footer>
-    </div>
-  );
-}
-
-function HealthStatus() {
-  const t = useT();
-  const [health, setHealth] = useState<HealthState>('loading');
-  useEffect(() => {
-    const controller = new AbortController();
-    fetch('/api/v1/health', { signal: controller.signal })
-      .then((response) => {
-        if (!response.ok) throw new Error('Health check failed');
-        return response.json();
-      })
-      .then(() => setHealth('ok'))
-      .catch((error: unknown) => {
-        if (error instanceof Error && error.name !== 'AbortError')
-          setHealth('error');
-      });
-    return () => controller.abort();
-  }, []);
-  return (
-    <p className={`health health-${health}`} role="status">
-      {health === 'loading'
-        ? t('healthLoading')
-        : health === 'ok'
-          ? t('healthOk')
-          : t('healthError')}
+    <p className="page" role="status">
+      {t('loading')}
     </p>
-  );
-}
-
-function LandingPage() {
-  const t = useT();
-  return (
-    <section className="page hero">
-      <p className="eyebrow">{t('heroTag')}</p>
-      <h1>{t('heroTitle')}</h1>
-      <p className="lede">{t('heroDescription')}</p>
-      <Link className="button" to="/register">
-        {t('createAccount')}
-      </Link>
-      <HealthStatus />
-    </section>
-  );
-}
-
-function EmptyPage({ title }: { title: string }) {
-  return (
-    <section className="page narrow">
-      <h1>{title}</h1>
-      <div className="empty-state" role="status">
-        Chưa có dữ liệu để hiển thị.
-      </div>
-    </section>
   );
 }
 
@@ -222,31 +74,27 @@ export function AppRoutes({
   onLogin = () => {},
   onLogout = async () => {},
   onChanged = () => {},
+  onProfileUpdated = () => {},
   settings = defaultSettings,
-  onSettings = () => {},
+  saveSettings = async () => {},
 }: {
   session: Account | Session | null;
   onLogin?: (user: Account) => void;
   onLogout?: () => Promise<void>;
   onChanged?: () => void;
+  onProfileUpdated?: (user: Account) => void;
   settings?: Settings;
-  onSettings?: (value: Settings) => void;
+  saveSettings?: (changes: Partial<Settings>) => Promise<void>;
 }) {
+  const shellProps = { session, onLogout, settings, saveSettings };
+  const avatarUrl =
+    session && 'avatarUrl' in session ? session.avatarUrl : null;
   return (
     <LocaleContext.Provider value={settings.uiLanguage}>
+      <ShopLoadoutProvider signedIn={!!session} themeMode={settings.theme}>
       <Routes>
-        <Route
-          element={
-            <Shell
-              area="public"
-              session={session}
-              onLogout={onLogout}
-              settings={settings}
-              onSettings={onSettings}
-            />
-          }
-        >
-          <Route index element={<LandingPage />} />
+        <Route element={<PublicShell {...shellProps} />}>
+          <Route index element={<LandingPage signedIn={!!session} />} />
           <Route path="login" element={<LoginPage onLogin={onLogin} />} />
           <Route path="register" element={<RegisterPage />} />
           <Route path="verify-email" element={<VerifyEmailPage />} />
@@ -258,20 +106,36 @@ export function AppRoutes({
           <Route path="reset-password" element={<ResetPasswordPage />} />
           <Route path="*" element={<NotFoundPage />} />
         </Route>
-        <Route element={<RequireSession session={session} />}>
+        <Route
+          element={
+            session ? (
+              <WorkspaceShell {...shellProps} />
+            ) : (
+              <PublicShell {...shellProps} />
+            )
+          }
+        >
+          <Route path="explore" element={<ExplorePage />} />
           <Route
+            path="leaderboards"
+            element={<LeaderboardsPage signedIn={!!session} />}
+          />
+          <Route
+            path="explore/:templateId"
             element={
-              <Shell
-                area="member"
-                session={session}
-                onLogout={onLogout}
-                settings={settings}
-                onSettings={onSettings}
-              />
+              <ExploreTemplatePage account={session as Account | null} />
             }
-          >
-            <Route path="dashboard" element={<DashboardPage />} />
+          />
+          <Route element={<RequireSession session={session} />}>
+            <Route
+              path="dashboard"
+              element={<DashboardPage theme={settings.theme} />}
+            />
             <Route path="lessons" element={<LessonsPage />} />
+            <Route
+              path="typing-assessment"
+              element={<TypingAssessmentPage account={session as Account} />}
+            />
             <Route
               path="lessons/:lessonId"
               element={<LessonDetailPage account={session as Account} />}
@@ -282,17 +146,55 @@ export function AppRoutes({
             />
             <Route
               path="practice/:attemptId"
-              element={<PracticePage settings={settings} />}
+              element={
+                <PracticePage settings={settings} avatarUrl={avatarUrl} />
+              }
             />
-            <Route path="results/:attemptId" element={<ResultPage />} />
+            <Route
+              path="results/:attemptId"
+              element={
+                <Suspense fallback={<RouteLoading />}>
+                  <ResultPage avatarUrl={avatarUrl} />
+                </Suspense>
+              }
+            />
+            <Route
+              path="cat-house"
+              element={
+                <Suspense fallback={<RouteLoading />}>
+                  <CatHousePage onProfileUpdated={onProfileUpdated} />
+                </Suspense>
+              }
+            />
             <Route path="history" element={<HistoryPage />} />
+            <Route path="templates" element={<TemplatesPage />} />
+            <Route
+              path="templates/new"
+              element={<TemplatePage account={session as Account} />}
+            />
+            <Route
+              path="templates/:templateId"
+              element={<TemplatePage account={session as Account} />}
+            />
             <Route
               path="profile"
               element={
                 <ProfilePage
                   account={session as Account}
                   settings={settings}
-                  onSettings={onSettings}
+                  saveSettings={saveSettings}
+                  onProfileUpdated={onProfileUpdated}
+                />
+              }
+            />
+            <Route
+              path="settings"
+              element={
+                <ProfilePage
+                  account={session as Account}
+                  settings={settings}
+                  saveSettings={saveSettings}
+                  settingsOnly
                 />
               }
             />
@@ -304,37 +206,111 @@ export function AppRoutes({
         </Route>
         <Route element={<RequireSession session={session} requireAdmin />}>
           <Route
-            element={
-              <Shell
-                area="admin"
-                session={session}
-                onLogout={onLogout}
-                settings={settings}
-                onSettings={onSettings}
-              />
-            }
+            path="admin"
+            element={<WorkspaceShell {...shellProps} admin />}
           >
-            <Route path="admin" element={<EmptyPage title="Quản trị" />} />
+            <Route index element={<AdminOverviewPage />} />
+            {(Object.keys(adminResources) as AdminArea[]).map((area) => (
+              <Route
+                key={area}
+                path={area}
+                element={
+                  <AdminResourcePage
+                    key={area}
+                    area={area}
+                    currentAdminId={
+                      session && 'id' in session ? session.id : undefined
+                    }
+                  />
+                }
+              />
+            ))}
+            <Route path="hide-requests" element={<AdminHideRequestsPage />} />
+            <Route
+              path="template-reviews"
+              element={<AdminTemplateReviewsPage />}
+            />
+            <Route
+              path="assessment-ai"
+              element={
+                <Suspense fallback={<RouteLoading />}>
+                  <AdminAssessmentAiPage />
+                </Suspense>
+              }
+            />
+            <Route
+              path="shop-items"
+              element={
+                <Suspense fallback={<RouteLoading />}>
+                  <AdminShopItemsPage />
+                </Suspense>
+              }
+            />
+            <Route path="*" element={<NotFoundPage />} />
           </Route>
         </Route>
       </Routes>
+      </ShopLoadoutProvider>
     </LocaleContext.Provider>
   );
+}
+
+const guestAppearanceKey = 'keycat-guest-appearance';
+
+function readGuestSettings(): Settings {
+  try {
+    const saved = JSON.parse(
+      localStorage.getItem(guestAppearanceKey) || 'null',
+    );
+    return {
+      ...defaultSettings,
+      theme: saved?.theme === 'dark' ? 'dark' : defaultSettings.theme,
+      uiLanguage:
+        saved?.uiLanguage === 'en' ? 'en' : defaultSettings.uiLanguage,
+    };
+  } catch {
+    return defaultSettings;
+  }
 }
 
 export default function App() {
   const [session, setSession] = useState<Account | null>(null);
   const [restoring, setRestoring] = useState(true);
-  const [settings, setSettings] = useState<Settings>(() => {
-    try {
-      return {
-        ...defaultSettings,
-        ...JSON.parse(localStorage.getItem('keycat-guest-appearance') || '{}'),
-      };
-    } catch {
-      return defaultSettings;
+  const [settings, setSettings] = useState(readGuestSettings);
+  const sessionVersion = useRef(0);
+  const settingsRevision = useRef(0);
+  const pendingSettings = useRef(Promise.resolve());
+
+  function changeSession(user: Account | null) {
+    sessionVersion.current += 1;
+    setSession(user);
+    if (!user) setSettings(readGuestSettings());
+  }
+
+  function saveSettings(changes: Partial<Settings>) {
+    const version = sessionVersion.current;
+    if (!session) {
+      const next = { ...readGuestSettings(), ...changes };
+      localStorage.setItem(
+        guestAppearanceKey,
+        JSON.stringify({ theme: next.theme, uiLanguage: next.uiLanguage }),
+      );
+      setSettings(next);
+      return Promise.resolve();
     }
-  });
+    const save = pendingSettings.current.then(async () => {
+      if (version !== sessionVersion.current) return;
+      const { data } = await apiRequest<Settings>('/me/settings', {
+        method: 'PATCH',
+        body: changes,
+      });
+      if (version !== sessionVersion.current) return;
+      settingsRevision.current += 1;
+      setSettings(data);
+    });
+    pendingSettings.current = save.catch(() => undefined);
+    return save;
+  }
   useEffect(() => {
     document.documentElement.dataset.theme = settings.theme;
     document.documentElement.lang = settings.uiLanguage;
@@ -342,9 +318,16 @@ export default function App() {
   useEffect(() => {
     if (!session) return;
     let active = true;
+    const version = sessionVersion.current;
+    const revision = settingsRevision.current;
     void apiRequest<Settings>('/me/settings')
       .then((response) => {
-        if (active) setSettings(response.data);
+        if (
+          active &&
+          version === sessionVersion.current &&
+          revision === settingsRevision.current
+        )
+          setSettings(response.data);
       })
       .catch(() => undefined);
     return () => {
@@ -353,9 +336,13 @@ export default function App() {
   }, [session?.id]);
   useEffect(() => {
     let active = true;
+    clearPracticeStorage(
+      true,
+      window.location.pathname.match(/^\/practice\/([^/]+)\/?$/)?.[1],
+    );
     void restoreSession().then((user) => {
       if (active) {
-        setSession(user);
+        changeSession(user);
         setRestoring(false);
       }
     });
@@ -374,24 +361,23 @@ export default function App() {
       ) : (
         <AppRoutes
           session={session}
-          onLogin={setSession}
+          onLogin={changeSession}
+          onProfileUpdated={(updated) =>
+            setSession((current) =>
+              current?.id === updated.id ? { ...current, ...updated } : current,
+            )
+          }
           onLogout={async () => {
             await logout();
-            setSession(null);
-            try {
-              setSettings({
-                ...defaultSettings,
-                ...JSON.parse(
-                  localStorage.getItem('keycat-guest-appearance') || '{}',
-                ),
-              });
-            } catch {
-              setSettings(defaultSettings);
-            }
+            clearPracticeStorage();
+            changeSession(null);
           }}
-          onChanged={() => setSession(null)}
+          onChanged={() => {
+            clearPracticeStorage();
+            changeSession(null);
+          }}
           settings={settings}
-          onSettings={setSettings}
+          saveSettings={saveSettings}
         />
       )}
     </BrowserRouter>

@@ -87,6 +87,8 @@ flowchart TD
 **Start:** browser POST target/mode → server check Member/verified/ACTIVE, device policy, PUBLISHED/approved version → create `attempt` pin contentVersion/scoringVersion/expiry → return authoritative snapshot.  
 **Typing:** `beforeinput/input`/`keydown` trong vùng practice → `typing-core.reduce` local, không gửi một request/phím.  
 **Finish:** event log + `Idempotency-Key` → lock attempt → validate event sequence/timing/length → server replay pinned content+config → transaction persist official result, progress, play events và idempotent response → browser render.  
+
+**Ví Cá:** Một Lesson gõ đạt yêu cầu ghi khoản thưởng vào sổ Cá cùng giao dịch Finish. Ràng buộc duy nhất theo tài khoản và Lesson chống thưởng lặp. Đổi avatar khóa hàng ví trước khi kiểm tra quyền sở hữu, trừ số dư và ghi giao dịch mua. Tappo hiển thị số ký tự đúng tạm tính khi luyện và dùng chỉ số máy chủ trả về ở màn kết quả.
 **Moderation:** Admin review exact `contentVersionId` → atomic update review/published pointer + audit; version draft khác không tự public.
 
 ## 4. Backend modules — NestJS modular monolith
@@ -222,7 +224,7 @@ Theo PRD, metric official tối thiểu `effectiveWpm`, `firstTryAccuracy`, `eli
 
 - Structured JSON logs: timestamp, level, requestId, route, status, duration, sanitized error. Không log password, raw refresh tokens, full proof/event log, email tokens hoặc request body nhạy cảm.
 - `admin_audit_logs` before/after chỉ chứa fields an toàn; audit không thể chỉnh bằng public API.
-- Local: `.env` không commit, `.env.example` không có giá trị thật; production env vars/secret manager; keys chỉ ở API runtime. Xoay khóa khi nghi rò rỉ.
+- Local dùng `apps/api/.env` cho backend và `apps/web/.env` cho cổng proxy. Git theo dõi các tệp mẫu. Môi trường production giữ khóa ở API runtime hoặc secret manager.
 - Same-origin deployment ưu tiên; nếu cross-origin, CORS allowlist theo deployment, credentials khi cần, preflight và cookie tested trên domain thực.
 - HTTPS, CSP, XSS escaping, upload MIME+size scan/validate, rate limits cho login/verify/reset/templates/reports.
 - Truy cập DB từ API qua TLS nếu provider hỗ trợ, least-privilege DB user, backup+restore rehearsal. **[APPROVED D-05]** attempt 30 phút, offline retry cùng key/payload trước expiry, event cap 10.000 hoặc 256 KiB, không lưu raw proof sau replay, partial snapshot tối đa 30 ngày; mất focus không đủ điều kiện rank.
@@ -239,7 +241,7 @@ Theo PRD, metric official tối thiểu `effectiveWpm`, `firstTryAccuracy`, `eli
 | Security | Automated checks + manual | Guest Start 401, Member admin 403, result owner 403, XSS in template, refresh rotation/reuse, rate limit |
 | Performance | Browser performance + k6/Artillery (optional) | typing UI smoothness on specified device, GET p95 on defined demo load, SQL EXPLAIN for rankings |
 
-**Mandatory edge scenarios** from PRD: duplicate finish same/different key; offline retry/expiry; A vs B result access; version pin at start; reject script in GAME_CONTENT; Guest no Start; all lessons selectable; self-play no contributor credit; Games board empty; pre-first-try mistakes remain after Backspace. Test thresholds are **[PENDING D-09]**; v3.0 suggests 60 FPS and API read p95 <500ms as targets, not measured facts.
+**Mandatory edge scenarios** from PRD: duplicate finish same/different key; offline retry/expiry; A vs B result access; version pin at start; reject script in GAME_CONTENT; Guest no Start; all lessons selectable; self-play no contributor credit; Games board empty; pre-first-try mistakes remain after Backspace. D-09 sets a 30 FPS minimum and a 60 FPS target in Chrome, plus read API p95 below 500 ms at 50 concurrent users. The same run records the peak phase at 90 concurrent users.
 
 ## 9. Deployment, ops và rollback
 
@@ -258,25 +260,25 @@ Theo PRD, metric official tối thiểu `effectiveWpm`, `firstTryAccuracy`, `eli
 | ID | Type | Decision / impact |
 |---|---|---|
 | A-01 | [APPROVED for foundation, 15/11/2026] | Người yêu cầu đã duyệt kế hoạch nền tảng React/Vite + NestJS/Prisma/PostgreSQL + pnpm workspace; xem `decision-log.md`. |
-| A-02 | [PROPOSED] | Confirm static web/API/managed PG provider, same-origin `/api` routing, domain, mail provider. |
+| A-02 | [DEFERRED 10/12/2026] | Ưu tiên cục bộ. Supabase là lựa chọn PostgreSQL đã chốt. Hosting, domain, mail production và reverse proxy xử lý khi triển khai. |
 | A-03 | [APPROVED 16/11/2026] | Argon2id, access JWT và rotating refresh cookie; xem `decision-log.md`. |
-| A-04 | [PROPOSED] | Confirm SQL-first leaderboard, no Redis/queue; object storage only for enabled uploads. |
-| A-05 | [PROPOSED] | Decide how to support `GAME_CONTENT` in MVP when only Speed Test engine exists: restrict to *content-only Speed Test configurations* in MVP, future engine keys rejected until engine released. This is a technical interpretation of PRD and requires product confirmation. |
+| A-04 | [APPROVED 10/12/2026] | Tính leaderboard trên PostgreSQL. Dùng kế hoạch thực thi và số đo để quyết định tối ưu truy vấn và chỉ mục. Object storage được dời cùng upload. |
+| A-05 | [APPROVED 08/12/2026] | `GAME_CONTENT` dùng engine Speed Test TIME/WORDS, giữ thứ tự nội dung của phiên bản Member tạo và dùng preset D-02. Bảng Speed Test chỉ tính cấu hình chính thức của KeyCat. Giới hạn là 20–5.000 ký tự US-QWERTY in được, cho phép từ lặp và từ chối nội dung thiếu từ cho preset WORDS. |
 | D-01 | [APPROVED 16/11/2026] | Lesson score/stars/passed và `lesson-v1`; xem §6 và `decision-log.md`. |
 | D-02 | [APPROVED 16/11/2026] | TIME 60/120 giây; WORDS 25/50/100 từ. Chỉ ranked khi hoàn tất preset và không mất focus; chỉ so cùng mode, preset, punctuation/numbers và word pool version. |
-| D-03 | [PENDING–PRD] | Leaderboard time windows/timezone/tie-break. |
+| D-03 | [APPROVED 10/12/2026] | Kỳ, hạng cá nhân, tie-break và cách tính lượt hoàn tất ở phiên bản mẫu công khai cũ theo decision log. |
 | D-04 | [APPROVED 16/11/2026] | 6 seed lessons CC0-1.0; Template TEXT 20–5000 printable US-QWERTY; xem `decision-log.md`. |
 | D-05 | [APPROVED 16/11/2026] | Attempt TTL, retry, event cap, retention và focus policy; xem §7 và `decision-log.md`. |
-| D-06 | [PENDING–PRD] | Guest visibility of public metadata/leaderboard. |
-| D-07 | [PENDING–PRD] | Keep prior published version while new draft awaits approval or unpublish immediately. |
+| D-06 | [APPROVED 08/12/2026] | Guest can read public Explore metadata and public leaderboards. Practice content and reporting require authentication. Starting an attempt requires an active verified account. |
+| D-07 | [APPROVED 08/12/2026] | Keep the current approved version public while the owner edits or submits a draft. Approval changes the public pointer to the reviewed version in the same transaction as the decision and audit. |
 | D-08 | [APPROVED Auth scope 16/11/2026] | Password, verification/reset/session TTL và auth rate limits; upload constraints còn pending. |
-| D-09 | [PENDING–PRD] | Benchmark test device/load and measurable performance thresholds. |
-| D-10 | [PENDING–PRD] | All 10 MVP modules vs separately approved smaller first release. |
+| D-09 | [APPROVED 10/12/2026] | Windows 11, Chrome, mốc 30 FPS khi gõ, hướng tới 60 FPS. p95 API đọc dưới 500 ms ở tải chuẩn 50 người dùng đồng thời. Tải đỉnh là 90 trong cùng lượt đo. Phải hỏi người yêu cầu trước khi chạy tải lại. |
+| D-10 | [APPROVED 10/12/2026] | Một bài test đầu vào cố định tái sử dụng PracticeModule. Hồ sơ riêng giữ bản tổng hợp gần nhất và tốt nhất. Gemini và tạo mới mẫu game thuộc đợt sau. |
 | D-11 | [PENDING–PRD] | KeyCat public brand/domain/legal availability. |
 
 ### 10.2. Explicit non-goals
 
-No Guest practice, lesson prerequisite/unlock, placement tests, AI endpoints, OAuth/MFA, Balloon/Space playable games, mobile/IME-scored input, multi-keyboard layouts, recommendation engine, Redis, job queues, microservices, Kubernetes. No production guarantees until tests/benchmark are run.
+No Guest practice, lesson prerequisite/unlock, AI endpoints, OAuth/MFA, Balloon/Space playable games, mobile/IME-scored input, multi-keyboard layouts, recommendation engine, Redis, job queues, microservices, Kubernetes. Performance claims require benchmark evidence.
 
 ## 11. Consistency checklist
 

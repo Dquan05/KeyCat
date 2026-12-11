@@ -1,5 +1,6 @@
 import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
+import { join } from 'node:path';
 import {
   ArgumentsHost,
   Catch,
@@ -73,8 +74,11 @@ async function bootstrap(): Promise<void> {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
     bodyParser: false,
   });
-  app.useBodyParser('json', { limit: 256 * 1024 });
+  app.useBodyParser('json', { limit: 2 * 1024 * 1024 });
   app.useBodyParser('urlencoded', { extended: true, limit: 256 * 1024 });
+  app.useStaticAssets(join(process.cwd(), 'uploads'), {
+    prefix: '/v1/uploads/',
+  });
   app.use(cookieParser());
   app.setGlobalPrefix('v1');
   app.use(
@@ -85,6 +89,7 @@ async function bootstrap(): Promise<void> {
     ) => {
       request.requestId = randomUUID();
       response.setHeader('X-Request-Id', request.requestId);
+      response.setHeader('Cache-Control', 'no-store');
       next();
     },
   );
