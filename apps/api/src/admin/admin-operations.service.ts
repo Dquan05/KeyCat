@@ -68,10 +68,115 @@ export class AdminOperationsService {
       },
     });
   }
+  async overview() {
+    const [
+      usersTotal,
+      usersActive,
+      usersSuspended,
+      usersDeleted,
+      coursesTotal,
+      lessonsTotal,
+      lessonsPublished,
+      lessonsDraft,
+      speedConfigsPublished,
+      shopItemsTotal,
+      pendingTemplateReviews,
+      openTemplateReports,
+      pendingHideRequests,
+      recentAuditLogs,
+    ] = await Promise.all([
+      this.db.user.count(),
+      this.db.user.count({ where: { status: 'ACTIVE' } }),
+      this.db.user.count({ where: { status: 'SUSPENDED' } }),
+      this.db.user.count({ where: { status: 'DELETED' } }),
+      this.db.course.count(),
+      this.db.lesson.count(),
+      this.db.lesson.count({ where: { status: 'PUBLISHED' } }),
+      this.db.lesson.count({ where: { status: 'DRAFT' } }),
+      this.db.speedTestConfig.count({ where: { status: 'PUBLISHED' } }),
+      this.db.shopItem.count({ where: { active: true } }),
+      this.db.templateReview.count({
+        where: {
+          status: 'PENDING_REVIEW',
+          target: { customTemplate: { isNot: null } },
+        },
+      }),
+      this.db.templateReport.count({ where: { status: 'OPEN' } }),
+      this.db.moderationRequest.count({ where: { status: 'PENDING' } }),
+      this.db.adminAuditLog.findMany({
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        take: 8,
+        select: {
+          id: true,
+          actorId: true,
+          actor: { select: { username: true, displayName: true } },
+          action: true,
+          targetType: true,
+          targetId: true,
+          createdAt: true,
+        },
+      }),
+    ]);
+    return {
+      counts: {
+        usersTotal,
+        usersActive,
+        usersSuspended,
+        usersDeleted,
+        coursesTotal,
+        lessonsTotal,
+        lessonsPublished,
+        lessonsDraft,
+        speedConfigsPublished,
+        shopItemsTotal,
+        pendingTemplateReviews,
+        openTemplateReports,
+        pendingHideRequests,
+      },
+      recentAuditLogs,
+    };
+  }
+  async publicSiteConfig() {
+    const now = new Date();
+    const [settings, banners] = await Promise.all([
+      this.db.siteSetting.findMany({
+        where: { key: { in: [...allowedSettings] } },
+        select: { key: true, valueJson: true },
+      }),
+      this.db.banner.findMany({
+        where: {
+          status: 'PUBLISHED',
+          AND: [
+            { OR: [{ publishedFrom: null }, { publishedFrom: { lte: now } }] },
+            { OR: [{ publishedTo: null }, { publishedTo: { gte: now } }] },
+          ],
+        },
+        orderBy: { createdAt: 'desc' },
+        take: 5,
+        select: {
+          id: true,
+          title: true,
+          imageUrl: true,
+          targetUrl: true,
+        },
+      }),
+    ]);
+    const map = Object.fromEntries(
+      settings.map((item) => [
+        item.key,
+        typeof item.valueJson === 'string' ? item.valueJson : '',
+      ]),
+    );
+    return {
+      maintenanceNotice: map.maintenanceNotice ?? '',
+      footerText: map.footerText ?? '',
+      banners,
+    };
+  }
   async users(query: Record<string, string>) {
     const p = page(
       query,
-      ['status', 'query', 'cursor', 'limit'],
+      ['status', 'role', 'query', 'cursor', 'limit'],
       'admin-users',
     );
     const status = query.status
@@ -81,9 +186,13 @@ export class AdminOperationsService {
           'DELETED',
         ] as const)
       : undefined;
+    const role = query.role
+      ? choice(query.role, 'role', ['MEMBER', 'ADMIN'] as const)
+      : undefined;
     const term = query.query ? string(query.query, 'query', 100) : undefined;
     const where: Prisma.UserWhereInput = {
       ...(status ? { status } : {}),
+      ...(role ? { role } : {}),
       ...(term
         ? {
             OR: [
@@ -215,6 +324,7 @@ export class AdminOperationsService {
       select: {
         id: true,
         actorId: true,
+        actor: { select: { username: true, displayName: true } },
         action: true,
         targetType: true,
         targetId: true,
@@ -309,7 +419,9 @@ export class AdminOperationsService {
     if (!partial || 'imageUrl' in data) {
       const imageUrl = string(data.imageUrl, 'imageUrl', 2048);
       if (
-        !/^\/assets\/[a-zA-Z0-9/_-]+\.(?:png|jpg|jpeg|webp|svg)$/.test(imageUrl)
+        !/^(?:\/assets|\/(?:api\/)?v1\/uploads)\/[a-zA-Z0-9/_-]+\.(?:png|jpg|jpeg|webp|svg|gif)$/.test(
+          imageUrl,
+        )
       )
         invalid('Banner image must use an internal asset path');
       result.imageUrl = imageUrl;

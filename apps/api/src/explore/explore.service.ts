@@ -277,6 +277,15 @@ export class ExploreService {
         createdAt: true,
         reporter: { select: { username: true } },
         contentVersion: { select: { versionNo: true, contentText: true } },
+        template: {
+          select: {
+            id: true,
+            title: true,
+            visibility: true,
+            status: true,
+            practiceTarget: { select: { publishedTemplateVersionId: true } },
+          },
+        },
       },
     });
     const items = rows.slice(0, pagination.limit);

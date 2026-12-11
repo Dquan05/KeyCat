@@ -90,7 +90,7 @@ export function WalkingCatWidget({
               <path
                 className="kc-cat-tail"
                 d="M30 38 C16 36, 12 22, 20 16"
-                stroke="#DC6B51"
+                stroke="#D97335"
                 strokeWidth="5.5"
                 strokeLinecap="round"
                 fill="none"
@@ -120,12 +120,12 @@ export function WalkingCatWidget({
                 height="24"
                 rx="12"
                 fill="#F8FAFC"
-                stroke="#0F2742"
+                stroke="#252E3F"
                 strokeWidth="1.5"
               />
               <path
                 d="M36 30 C44 30, 52 32, 54 40 C44 42, 34 38, 36 30 Z"
-                fill="#DC6B51"
+                fill="#D97335"
               />
               <rect
                 className="kc-walk-leg-a"
@@ -154,10 +154,10 @@ export function WalkingCatWidget({
                 cy="30"
                 r="14"
                 fill="#F8FAFC"
-                stroke="#0F2742"
+                stroke="#252E3F"
                 strokeWidth="1.5"
               />
-              <polygon points="73,21 71,10 81,17" fill="#DC6B51" />
+              <polygon points="73,21 71,10 81,17" fill="#D97335" />
               <polygon points="84,18 91,10 92,22" fill="#334155" />
               <circle cx="87" cy="29" r="2.2" fill="#0F172A" />
               <circle cx="87.7" cy="28.3" r="0.7" fill="#FFFFFF" />
@@ -166,13 +166,13 @@ export function WalkingCatWidget({
                 cy="33"
                 rx="2.8"
                 ry="1.5"
-                fill="#DC6B51"
+                fill="#D97335"
                 opacity="0.45"
               />
-              <circle cx="94" cy="31" r="1.6" fill="#DC6B51" />
+              <circle cx="94" cy="31" r="1.6" fill="#D97335" />
               <path
                 d="M68 38 Q78 44 86 38"
-                stroke="#2563EB"
+                stroke="#F18F4C"
                 strokeWidth="4"
                 strokeLinecap="round"
                 fill="none"

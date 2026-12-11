@@ -119,12 +119,12 @@ export function PracticeHands({
       <svg viewBox="0 0 720 245" className="kc-wireframe-svg" fill="none">
         <defs>
           <linearGradient id="kcActiveFingerGrad" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#3B82F6" stopOpacity="0.72" />
-            <stop offset="100%" stopColor="#2563EB" stopOpacity="0.22" />
+            <stop offset="0%" stopColor="#F59C5E" stopOpacity="0.72" />
+            <stop offset="100%" stopColor="#F18F4C" stopOpacity="0.22" />
           </linearGradient>
           <linearGradient id="kcActiveShiftGrad" x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" stopColor="#F97316" stopOpacity="0.75" />
-            <stop offset="100%" stopColor="#DC6B51" stopOpacity="0.22" />
+            <stop offset="100%" stopColor="#D97335" stopOpacity="0.22" />
           </linearGradient>
         </defs>
 

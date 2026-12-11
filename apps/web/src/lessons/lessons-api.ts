@@ -1,7 +1,24 @@
 import { apiRequest } from '../auth/auth-api';
 
+export type Course = {
+  id: string;
+  slug: string;
+  title: string;
+  description: string | null;
+  locale: string;
+};
+
+export type Section = {
+  id: string;
+  courseId: string;
+  title: string;
+  orderIndex: number;
+};
+
 export type Lesson = {
   id: string;
+  courseId?: string;
+  sectionId?: string;
   title: string;
   lessonType: string;
   courseOrdinal: number;
@@ -12,15 +29,28 @@ export type Lesson = {
   best: { stars: number; effectiveWpm: number | null; score?: number } | null;
 };
 
+export function getCourses() {
+  return apiRequest<{ items: Course[] }>('/courses?limit=50');
+}
+
+export function getCourseSections(courseId: string) {
+  return apiRequest<{ items: Section[] }>(
+    `/courses/${encodeURIComponent(courseId)}/sections?limit=100`,
+  );
+}
+
 export function getLessons({
   cursor,
   lessonType,
+  courseId,
 }: {
   cursor?: string;
   lessonType?: string;
+  courseId?: string;
 } = {}) {
-  const query = new URLSearchParams({ limit: '20' });
+  const query = new URLSearchParams({ limit: '50' });
   if (cursor) query.set('cursor', cursor);
   if (lessonType) query.set('lessonType', lessonType);
+  if (courseId) query.set('courseId', courseId);
   return apiRequest<{ items: Lesson[] }>('/lessons?' + query);
 }

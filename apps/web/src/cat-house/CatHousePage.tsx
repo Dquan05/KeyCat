@@ -60,11 +60,11 @@ function ItemPreview({ item }: { item: ShopItemDto }) {
           />
           <path d="M29 33 L32 21 L40 28 Z" fill="var(--cat-pad)" />
           <path d="M91 33 L88 21 L80 28 Z" fill="var(--cat-pad)" />
-          <circle cx="46" cy="50" r="3.8" fill="#0F2742" />
-          <circle cx="74" cy="50" r="3.8" fill="#0F2742" />
+          <circle cx="46" cy="50" r="3.8" fill="#252E3F" />
+          <circle cx="74" cy="50" r="3.8" fill="#252E3F" />
           <path
             d="M55 58 Q60 63 65 58"
-            stroke="#DC6B51"
+            stroke="#D97335"
             strokeWidth="2.4"
             strokeLinecap="round"
           />
@@ -115,8 +115,8 @@ function ItemPreview({ item }: { item: ShopItemDto }) {
   // THEME
   const bg = typeof cfg.background === 'string' ? cfg.background : '#f8fafc';
   const surface = typeof cfg.surface === 'string' ? cfg.surface : '#ffffff';
-  const accent = typeof cfg.accent === 'string' ? cfg.accent : '#2563eb';
-  const warm = typeof cfg.accentWarm === 'string' ? cfg.accentWarm : '#dc6b51';
+  const accent = typeof cfg.accent === 'string' ? cfg.accent : '#F18F4C';
+  const warm = typeof cfg.accentWarm === 'string' ? cfg.accentWarm : '#D97335';
   return (
     <div
       className="kc-shop-preview kc-shop-preview--theme"

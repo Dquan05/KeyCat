@@ -1,12 +1,20 @@
-import { PageHeading } from '../components/ui/PageHeading';
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router';
+import {
+  TbClock,
+  TbHash,
+  TbLetterCase,
+  TbPlayerPlay,
+  TbQuote,
+  TbTrophy,
+} from 'react-icons/tb';
+import { Link, useNavigate } from 'react-router';
 import { apiMessage, apiRequest, type Account } from '../auth/auth-api';
-import { deviceSupported, saveAttempt } from '../practice/PracticePages';
-import { startAttempt } from '../practice/practice-api';
-import { useT } from '../Locale';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
+import { PageHeading } from '../components/ui/PageHeading';
+import { useT } from '../Locale';
+import { startAttempt } from '../practice/practice-api';
+import { deviceSupported, saveAttempt } from '../practice/PracticePages';
 
 type Config = {
   id: string;
@@ -17,6 +25,7 @@ type Config = {
   punctuationEnabled: boolean;
   numbersEnabled: boolean;
 };
+
 export function SpeedPage({ account }: { account: Account }) {
   const t = useT();
   const navigate = useNavigate();
@@ -28,6 +37,7 @@ export function SpeedPage({ account }: { account: Account }) {
   const [loading, setLoading] = useState(true);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState('');
+
   async function load() {
     setLoading(true);
     setError('');
@@ -42,9 +52,11 @@ export function SpeedPage({ account }: { account: Account }) {
       setLoading(false);
     }
   }
+
   useEffect(() => {
     void load();
   }, []);
+
   const available = configs.filter(
     (item) =>
       item.mode === mode &&
@@ -57,12 +69,13 @@ export function SpeedPage({ account }: { account: Account }) {
         mode === 'TIME' ? item.timeLimitSec! : item.wordTarget!,
       ),
     ),
-  ];
+  ].sort((a, b) => a - b);
   const activePreset = presets.includes(preset) ? preset : presets[0];
   const selected = available.find(
     (item) =>
       (mode === 'TIME' ? item.timeLimitSec : item.wordTarget) === activePreset,
   );
+
   async function start() {
     if (!selected) return;
     setStarting(true);
@@ -80,75 +93,117 @@ export function SpeedPage({ account }: { account: Account }) {
       setStarting(false);
     }
   }
+
   return (
     <section className="page narrow">
-      <PageHeading title={t('speed')} description={t('landingSpeed')} />
+      <PageHeading
+        title={t('speed')}
+        description={t('landingSpeed')}
+        actions={
+          <Button variant="outline" size="sm" asChild>
+            <Link to="/leaderboards">
+              <TbTrophy size={16} aria-hidden="true" />
+              {t('speedViewLeaderboard')}
+            </Link>
+          </Button>
+        }
+      />
+
       {loading && <p role="status">{t('loadingConfig')}</p>}
       {error && (
         <p className="notice notice-error" role="alert">
-          {error} <button onClick={() => void load()}>{t('retry')}</button>
+          {error}{' '}
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => void load()}
+          >
+            {t('retry')}
+          </Button>
         </p>
       )}
-      <Card className="speed-options">
-        <fieldset disabled={loading || starting}>
-          <legend>{t('mode')}</legend>
-          <label>
-            <input
-              type="radio"
-              checked={mode === 'TIME'}
-              onChange={() => {
+
+      <Card className="kc-speed-config-card">
+        <div className="kc-speed-section">
+          <span className="kc-admin-field-label">{t('mode')}</span>
+          <div className="kc-pill-group">
+            <button
+              type="button"
+              disabled={loading || starting}
+              className={`kc-pill-btn${mode === 'TIME' ? ' is-active' : ''}`}
+              onClick={() => {
                 setMode('TIME');
                 setPreset(60);
               }}
-            />{' '}
-            {t('time')}
-          </label>
-          <label>
-            <input
-              type="radio"
-              checked={mode === 'WORDS'}
-              onChange={() => {
+            >
+              <TbClock size={16} aria-hidden="true" />
+              <span>{t('time')}</span>
+            </button>
+            <button
+              type="button"
+              disabled={loading || starting}
+              className={`kc-pill-btn${mode === 'WORDS' ? ' is-active' : ''}`}
+              onClick={() => {
                 setMode('WORDS');
                 setPreset(25);
               }}
-            />{' '}
-            {t('words')}
-          </label>
-        </fieldset>
-        <fieldset disabled={loading || starting}>
-          <legend>{t('options')}</legend>
-          <label>
-            <input
-              type="checkbox"
-              checked={punctuation}
-              onChange={(event) => setPunctuation(event.target.checked)}
-            />{' '}
-            {t('punctuation')}
-          </label>
-          <label>
-            <input
-              type="checkbox"
-              checked={numbers}
-              onChange={(event) => setNumbers(event.target.checked)}
-            />{' '}
-            {t('numbers')}
-          </label>
-        </fieldset>
-        <label htmlFor="speed-preset">
-          {mode === 'TIME' ? t('duration') : t('wordCount')}
-        </label>
-        <select
-          id="speed-preset"
-          value={activePreset ?? ''}
-          onChange={(event) => setPreset(Number(event.target.value))}
-          disabled={loading || starting || !presets.length}
-        >
-          {presets.map((value) => (
-            <option key={value} value={value}>
-              {value} {mode === 'TIME' ? t('secondsUnit') : t('wordsUnit')}
-            </option>
-          ))}
-        </select>
+            >
+              <TbLetterCase size={16} aria-hidden="true" />
+              <span>{t('words')}</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="kc-speed-section">
+          <span className="kc-admin-field-label">
+            {mode === 'TIME' ? t('duration') : t('wordCount')}
+          </span>
+          <div className="kc-pill-group">
+            {presets.map((value) => (
+              <button
+                key={value}
+                type="button"
+                disabled={loading || starting}
+                className={`kc-pill-btn font-mono-typing${activePreset === value ? ' is-active' : ''}`}
+                onClick={() => setPreset(value)}
+              >
+                {value} {mode === 'TIME' ? t('secondsUnit') : t('wordsUnit')}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="kc-speed-section">
+          <span className="kc-admin-field-label">{t('options')}</span>
+          <div className="kc-pill-group">
+            <button
+              type="button"
+              disabled={loading || starting}
+              aria-pressed={punctuation}
+              className={`kc-pill-btn${punctuation ? ' is-active' : ''}`}
+              onClick={() => setPunctuation((v) => !v)}
+            >
+              <TbQuote size={16} aria-hidden="true" />
+              <span>{t('punctuation')}</span>
+            </button>
+            <button
+              type="button"
+              disabled={loading || starting}
+              aria-pressed={numbers}
+              className={`kc-pill-btn${numbers ? ' is-active' : ''}`}
+              onClick={() => setNumbers((v) => !v)}
+            >
+              <TbHash size={16} aria-hidden="true" />
+              <span>{t('numbers')}</span>
+            </button>
+          </div>
+        </div>
+
+        <p className="kc-admin-field-hint" style={{ margin: 0 }}>
+          {t('speedRulesNote')}
+        </p>
+
         {!loading && !selected && (
           <p className="empty-state">{t('noConfig')}</p>
         )}
@@ -158,17 +213,22 @@ export function SpeedPage({ account }: { account: Account }) {
         {!deviceSupported() && (
           <p className="notice notice-error">{t('unsupported')}</p>
         )}
+
         <Button
           type="button"
+          variant="accent"
+          size="lg"
           disabled={
-            !selected ||
+            loading ||
             starting ||
+            !selected ||
             !account.emailVerified ||
             !deviceSupported()
           }
           onClick={() => void start()}
         >
-          {starting ? t('loading') : t('startSpeed')}
+          <TbPlayerPlay size={18} aria-hidden="true" />
+          {starting ? t('loading') : t('start')}
         </Button>
       </Card>
     </section>

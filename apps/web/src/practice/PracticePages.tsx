@@ -1,4 +1,12 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import {
+  Fragment,
+  useEffect,
+  useRef,
+  useState,
+  type CompositionEvent,
+  type FormEvent,
+  type KeyboardEvent,
+} from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import {
   TbArrowLeft,
@@ -17,6 +25,7 @@ import {
 } from 'react-icons/tb';
 import {
   initialState,
+  isValidTypingChar,
   metrics,
   normalizeKey,
   reduceEvent,
@@ -216,10 +225,17 @@ export function PracticePage({
   const showKeyboard = keyboardOverride ?? settings.showKeyboard;
   const showHands = handsOverride ?? settings.showHands;
   const inputRef = useRef<HTMLDivElement>(null);
+  const imeInputRef = useRef<HTMLTextAreaElement>(null);
+  const composingRef = useRef(false);
+  const [composingText, setComposingText] = useState('');
   const storedRef = useRef(stored);
   const stateRef = useRef(state);
   storedRef.current = stored;
   stateRef.current = state;
+
+  function focusTypingInput() {
+    imeInputRef.current?.focus({ preventScroll: true });
+  }
 
   useEffect(() => {
     if (!feedback) return;
@@ -439,7 +455,76 @@ export function PracticePage({
     }
   }
 
-  function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+  function commitCharacters(raw: string) {
+    const saved = storedRef.current;
+    if (
+      !saved ||
+      serverStatus !== 'ready' ||
+      saved.pending ||
+      stateRef.current.paused ||
+      submitting
+    )
+      return;
+    const text = raw.replace(/\r\n?/g, '\n').normalize('NFC');
+    for (const ch of text) {
+      if (!isValidTypingChar(ch)) continue;
+      if (stateRef.current.cursor >= saved.attempt.content.text.length) break;
+      const expected = saved.attempt.content.text[stateRef.current.cursor];
+      let current = storedRef.current!;
+      if (!current.inputStarted) {
+        current = { ...current, inputStarted: Date.now() };
+        saveStored(current);
+        storedRef.current = current;
+        setStored(current);
+      }
+      const code = practiceKeyCode('', ch);
+      const isWrong = ch !== expected;
+      if (showKeyboard && code) {
+        setFeedback({ code, wrong: isWrong });
+      }
+      append(
+        {
+          seq: stateRef.current.lastSeq + 1,
+          kind: 'INSERT',
+          char: ch,
+          activeTimeMs: elapsed(current),
+          shift: false,
+          capsLock,
+        },
+        code,
+        isWrong,
+      );
+    }
+  }
+
+  function onCompositionStart() {
+    composingRef.current = true;
+    setComposingText('');
+  }
+
+  function onCompositionUpdate(event: CompositionEvent<HTMLTextAreaElement>) {
+    setComposingText(event.data ?? '');
+  }
+
+  function onCompositionEnd(event: CompositionEvent<HTMLTextAreaElement>) {
+    composingRef.current = false;
+    setComposingText('');
+    const el = event.currentTarget;
+    const value = el.value || event.data || '';
+    el.value = '';
+    if (value) commitCharacters(value);
+  }
+
+  function onImeInput(event: FormEvent<HTMLTextAreaElement>) {
+    if (composingRef.current) return;
+    const el = event.currentTarget;
+    const value = el.value;
+    if (!value) return;
+    el.value = '';
+    commitCharacters(value);
+  }
+
+  function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     const saved = storedRef.current;
     if (
       !saved ||
@@ -450,11 +535,14 @@ export function PracticePage({
     )
       return;
     if (event.key === 'Escape') {
-      inputRef.current?.blur();
+      imeInputRef.current?.blur();
       return;
     }
     if (
+      composingRef.current ||
       event.nativeEvent.isComposing ||
+      event.key === 'Process' ||
+      event.key === 'Dead' ||
       event.ctrlKey ||
       event.altKey ||
       event.metaKey
@@ -920,7 +1008,7 @@ export function PracticePage({
                     <button
                       type="button"
                       className="kc-focus-overlay"
-                      onClick={() => inputRef.current?.focus()}
+                      onClick={focusTypingInput}
                     >
                       <span className="kc-focus-overlay__pill">
                         <TbPaw size={14} aria-hidden="true" />
@@ -929,24 +1017,38 @@ export function PracticePage({
                     </button>
                   )}
 
-                  <div
-                    ref={inputRef}
-                    className={`typing-area kc-typing-area font-mono-typing${
-                      focused ? ' is-focused' : ''
-                    }`}
-                    role="textbox"
+                  <textarea
+                    ref={imeInputRef}
+                    className="kc-ime-proxy"
                     aria-labelledby="practice-label"
-                    aria-multiline="false"
-                    tabIndex={0}
+                    autoCapitalize="off"
+                    autoComplete="off"
+                    autoCorrect="off"
+                    spellCheck={false}
                     onKeyDown={onKeyDown}
                     onKeyUp={(event) =>
                       setCapsLock(event.getModifierState('CapsLock'))
                     }
+                    onCompositionStart={onCompositionStart}
+                    onCompositionUpdate={onCompositionUpdate}
+                    onCompositionEnd={onCompositionEnd}
+                    onInput={onImeInput}
+                    onPaste={(event) => event.preventDefault()}
                     onFocus={() => setFocused(true)}
                     onBlur={() => {
+                      composingRef.current = false;
+                      setComposingText('');
                       setFocused(false);
                       setFeedback(null);
                     }}
+                  />
+
+                  <div
+                    ref={inputRef}
+                    className={`typing-area kc-typing-area font-mono-typing${
+                      focused ? ' is-focused' : ''
+                    }${targetText.includes('\n') ? ' is-multiline-code' : ''}`}
+                    onClick={focusTypingInput}
                     style={{
                       fontFamily:
                         settings.typingFont === 'monospace'
@@ -966,21 +1068,38 @@ export function PracticePage({
                         aria-hidden="true"
                       />
                     )}
+                    {composingText && caret.visible && (
+                      <span
+                        className="kc-ime-preview"
+                        style={{
+                          left: caret.left,
+                          top: Math.max(0, caret.top - 26),
+                        }}
+                        aria-hidden="true"
+                      >
+                        {composingText}
+                      </span>
+                    )}
                     {Array.from(visibleText, (char, offset) => {
                       const index = visibleStart + offset;
+                      const cls =
+                        index === state.cursor
+                          ? 'cursor-char'
+                          : index < state.cursor
+                            ? state.typed[index] === char
+                              ? 'correct-char'
+                              : 'wrong-char'
+                            : '';
+                      if (char === '\n') {
+                        return (
+                          <Fragment key={index}>
+                            <span className={`${cls} kc-newline-char`}>↵</span>
+                            <br />
+                          </Fragment>
+                        );
+                      }
                       return (
-                        <span
-                          key={index}
-                          className={
-                            index === state.cursor
-                              ? 'cursor-char'
-                              : index < state.cursor
-                                ? state.typed[index] === char
-                                  ? 'correct-char'
-                                  : 'wrong-char'
-                                : ''
-                          }
-                        >
+                        <span key={index} className={cls}>
                           {char === '\t' ? '⇥' : char}
                         </span>
                       );

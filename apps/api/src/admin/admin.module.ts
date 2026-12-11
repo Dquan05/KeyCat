@@ -9,6 +9,7 @@ import { AdminTemplateReviewController } from './admin-template-review.controlle
 import { AdminTemplateReviewService } from './admin-template-review.service';
 import { ModerationController } from './moderation.controller';
 import { ModerationService } from './moderation.service';
+import { PublicSiteController } from './public-site.controller';
 
 @Module({
   imports: [AuthModule, CatHouseModule],
@@ -17,6 +18,7 @@ import { ModerationService } from './moderation.service';
     AdminShopController,
     AdminTemplateReviewController,
     ModerationController,
+    PublicSiteController,
   ],
   providers: [
     AdminContentService,

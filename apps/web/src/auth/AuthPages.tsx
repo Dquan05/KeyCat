@@ -1,8 +1,16 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { TbBrandGoogle } from 'react-icons/tb';
-import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
+import {
+  Link,
+  Navigate,
+  useLocation,
+  useNavigate,
+  useSearchParams,
+} from 'react-router';
+import type { Session } from '../RequireSession';
 import { Button } from '../components/ui/Button';
 import { Input } from '../components/ui/Input';
+import { useToast } from '../components/ui/Toast';
 import { useT } from '../Locale';
 import {
   authMessage,
@@ -37,12 +45,31 @@ function AuthSplitLayout({
   title,
   children,
   footer,
+  admin = false,
 }: {
   eyebrow?: string;
   title: string;
   children: ReactNode;
   footer?: ReactNode;
+  admin?: boolean;
 }) {
+  if (admin)
+    return (
+      <section className="kc-admin-auth">
+        <div className="kc-auth-card">
+          <img
+            src="/brand/logo-tron.png"
+            width="48"
+            height="48"
+            alt="KeyCat"
+          />
+          <h1>{title}</h1>
+          {children}
+          {footer && <div className="kc-auth-footer">{footer}</div>}
+        </div>
+      </section>
+    );
+
   return (
     <section className="kc-auth-split">
       {/* Left 50%: Full-Bleed Illustration + Minimal Brand at Top-Left */}
@@ -96,16 +123,35 @@ function GoogleQuickLoginButton() {
   );
 }
 
-export function LoginPage({ onLogin }: { onLogin: (user: Account) => void }) {
+export function LoginPage({
+  onLogin,
+  admin = false,
+  session,
+}: {
+  onLogin: (user: Account) => void;
+  admin?: boolean;
+  session?: Session | null;
+}) {
   const t = useT();
+  const toast = useToast();
   const [params] = useSearchParams();
-  const oauthError = params.get('oauthError');
+  const oauthError = admin ? null : params.get('oauthError');
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
   const location = useLocation();
+  const adminReturn: unknown = location.state?.adminReturn;
+  const adminDestination =
+    typeof adminReturn === 'string' &&
+    /^\/admin(?:\/[a-z0-9-]+)*\/?(?:[?#].*)?$/i.test(adminReturn) &&
+    !/^\/admin\/login(?:[/?#]|$)/i.test(adminReturn)
+      ? adminReturn
+      : '/admin';
+
+  if (admin && session?.role === 'ADMIN')
+    return <Navigate to={adminDestination} replace />;
 
   const displayError =
     error ||
@@ -120,7 +166,19 @@ export function LoginPage({ onLogin }: { onLogin: (user: Account) => void }) {
     setError('');
     setLoading(true);
     try {
-      onLogin(await login(identifier, password));
+      const account = await login(identifier, password, admin);
+      onLogin(account);
+      toast.show({
+        type: 'login',
+        title: `Chào mừng trở lại, ${account.displayName || account.username}!`,
+        desc: admin
+          ? 'Phiên quản trị KeyCat đã sẵn sàng.'
+          : 'Phiên luyện gõ KeyCat đã sẵn sàng.',
+      });
+      if (admin) {
+        navigate(adminDestination, { replace: true });
+        return;
+      }
       const exploreReturn: unknown = location.state?.exploreReturn;
       navigate(
         typeof exploreReturn === 'string' &&
@@ -137,12 +195,17 @@ export function LoginPage({ onLogin }: { onLogin: (user: Account) => void }) {
 
   return (
     <AuthSplitLayout
+      admin={admin}
       eyebrow={t('account')}
-      title={t('login')}
+      title={t(admin ? 'adminLogin' : 'login')}
       footer={
         <>
-          <Link to="/register">{t('createAccount')}</Link>
-          <span>·</span>
+          {admin ? (
+            <Link to="/login">{t('memberLogin')}</Link>
+          ) : (
+            <Link to="/register">{t('createAccount')}</Link>
+          )}
+          <span aria-hidden="true">·</span>
           <Link to="/forgot-password">{t('forgotPassword')}</Link>
         </>
       }
@@ -169,10 +232,10 @@ export function LoginPage({ onLogin }: { onLogin: (user: Account) => void }) {
         />
         {displayError && <Notice message={displayError} error />}
         <Button type="submit" variant="accent" disabled={loading}>
-          {loading ? t('loading') : t('login')}
+          {loading ? t('loading') : t(admin ? 'adminLoginSubmit' : 'login')}
         </Button>
       </form>
-      <GoogleQuickLoginButton />
+      {!admin && <GoogleQuickLoginButton />}
     </AuthSplitLayout>
   );
 }

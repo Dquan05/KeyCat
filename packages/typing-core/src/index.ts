@@ -44,6 +44,30 @@ export function initialState(text: string): TypingState {
   };
 }
 
+/**
+ * Allowed single-code-unit characters for typing practice:
+ * - Printable US-QWERTY ASCII (\x20-\x7e) including digits, punctuation & code symbols
+ * - Tab (\t) and Newline (\n) for multiline code drills
+ * - Vietnamese Unicode NFC letters (Latin-1 Supplement, Latin Extended-A/B, Latin Extended Additional)
+ *   plus common typographic punctuation (–, —, …, “, ”, ‘, ’)
+ */
+const VALID_TYPING_CHAR_RE =
+  /^[\x20-\x7e\t\n\u00C0-\u024F\u1E00-\u1EFF\u2013\u2014\u2018\u2019\u201C\u201D\u2026]$/;
+const VALID_TYPING_TEXT_RE =
+  /^[\x20-\x7e\t\n\u00C0-\u024F\u1E00-\u1EFF\u2013\u2014\u2018\u2019\u201C\u201D\u2026]+$/;
+
+export function isValidTypingChar(char: string): boolean {
+  return char.length === 1 && VALID_TYPING_CHAR_RE.test(char);
+}
+
+export function isValidTypingText(text: string): boolean {
+  return text.length > 0 && VALID_TYPING_TEXT_RE.test(text);
+}
+
+export function normalizeTypingText(text: string): string {
+  return text.replace(/\r\n?/g, '\n').normalize('NFC');
+}
+
 export function normalizeKey(
   key: string,
   focused: boolean,
@@ -65,6 +89,11 @@ export function normalizeKey(
     return allowTab && expected === '\t'
       ? { kind: 'INSERT', char: '\t', preventDefault: true }
       : null;
+  if (key === 'Enter')
+    return expected === '\n'
+      ? { kind: 'INSERT', char: '\n', preventDefault: true }
+      : null;
+  const normalized = key.normalize('NFC');
   if (
     modifiers.requireShift &&
     expected &&
@@ -72,8 +101,8 @@ export function normalizeKey(
     (!modifiers.shift || modifiers.capsLock)
   )
     return null;
-  if (key.length === 1 && /^[\x20-\x7e]$/.test(key))
-    return { kind: 'INSERT', char: key, preventDefault: true };
+  if (isValidTypingChar(normalized) && normalized !== '\t' && normalized !== '\n')
+    return { kind: 'INSERT', char: normalized, preventDefault: true };
   return null;
 }
 
@@ -104,14 +133,14 @@ export function reduceEvent(
         throw new InvalidEvent('Insert outside active text');
       if (
         typeof event.char !== 'string' ||
-        event.char.length !== 1 ||
-        !/^[\x20-\x7e\t]$/.test(event.char)
+        !isValidTypingChar(event.char.normalize('NFC'))
       )
         throw new InvalidEvent('Invalid character');
-      const correct = event.char === state.text[state.cursor];
+      const char = event.char.normalize('NFC');
+      const correct = char === state.text[state.cursor];
       if (next.firstTry[state.cursor] === null)
         next.firstTry[state.cursor] = correct;
-      next.typed[state.cursor] = event.char;
+      next.typed[state.cursor] = char;
       next.cursor++;
       next.insertedCount++;
       if (!correct) next.mistakes++;

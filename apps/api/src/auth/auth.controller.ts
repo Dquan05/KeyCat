@@ -95,8 +95,27 @@ export class AuthController {
     @Req() request: RequestContext,
     @Res({ passthrough: true }) response: CookieResponse,
   ) {
+    return this.startSession(body, request, response);
+  }
+
+  @Post('admin/login')
+  @HttpCode(200)
+  async loginAdmin(
+    @Body() body: LoginDto,
+    @Req() request: RequestContext,
+    @Res({ passthrough: true }) response: CookieResponse,
+  ) {
+    return this.startSession(body, request, response, true);
+  }
+
+  private async startSession(
+    body: LoginDto,
+    request: RequestContext,
+    response: CookieResponse,
+    requireAdmin = false,
+  ) {
     if (request.headers.origin !== undefined) checkCookieOrigin(request);
-    const result = await this.auth.login(body, ipOf(request));
+    const result = await this.auth.login(body, ipOf(request), requireAdmin);
     response.cookie(COOKIE_NAME, result.refreshToken, cookieOptions());
     return envelope(
       { accessToken: result.accessToken, user: result.user },

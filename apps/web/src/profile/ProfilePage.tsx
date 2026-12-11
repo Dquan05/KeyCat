@@ -292,9 +292,12 @@ export function ProfilePage({
                     </label>
                   ))}
                 </div>
-                <Link className="kc-inline-link" to="/cat-house">
-                  {t('catHouse')} →
-                </Link>
+                <Button variant="outline" size="sm" asChild>
+                  <Link to="/cat-house">
+                    <TbCat size={16} aria-hidden="true" />
+                    {t('profileGoToCatHouse')}
+                  </Link>
+                </Button>
               </fieldset>
 
               <Button type="submit" variant="accent" disabled={saving}>
@@ -380,6 +383,25 @@ export function ProfilePage({
                     }
                   />
                 </div>
+              </div>
+
+              <div className="kc-settings-preview-box">
+                <small className="kc-admin-field-label">
+                  {t('settingsLivePreview')}
+                </small>
+                <p
+                  style={{
+                    fontFamily:
+                      draft.typingFont === 'monospace'
+                        ? 'var(--font-mono, monospace)'
+                        : 'var(--font-sans, sans-serif)',
+                    fontSize: `${Math.min(36, Math.max(16, draft.fontSize || 24))}px`,
+                    margin: '0.4rem 0 0',
+                    lineHeight: 1.45,
+                  }}
+                >
+                  {t('settingsPreviewSample')}
+                </p>
               </div>
 
               <div className="kc-toggle-list">

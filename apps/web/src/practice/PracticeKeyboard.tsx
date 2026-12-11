@@ -147,6 +147,7 @@ const ROWS: Keycap[][] = [
     {
       code: 'Enter',
       label: 'enter',
+      value: '\n',
       finger: 'RP',
       hand: 'R',
       width: 2.25,
@@ -207,20 +208,36 @@ export function practiceKeyHand(code: string): 'L' | 'R' {
   return found?.hand ?? 'R';
 }
 
+function baseAsciiChar(character: string): string {
+  if (character === 'đ') return 'd';
+  if (character === 'Đ') return 'D';
+  const stripped = character.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  return stripped.length === 1 ? stripped : character;
+}
+
 function nextKey(character: string, capsLock: boolean) {
-  const keycap = KEYCAPS.find(
-    ({ value, shifted }) => value === character || shifted === character,
+  let target = character;
+  let keycap = KEYCAPS.find(
+    ({ value, shifted }) => value === target || shifted === target,
   );
+  if (!keycap && character.length === 1) {
+    target = baseAsciiChar(character);
+    keycap = KEYCAPS.find(
+      ({ value, shifted }) => value === target || shifted === target,
+    );
+  }
   if (!keycap) return null;
   const letter = keycap.code.startsWith('Key');
-  const shift = (letter && capsLock) !== (character === keycap.shifted);
+  const shift = (letter && capsLock) !== (target === keycap.shifted);
   const shiftCode = shift
     ? keycap.finger?.startsWith('L')
       ? 'ShiftRight'
       : 'ShiftLeft'
     : undefined;
   const label =
-    character === ' ' || character === '\t' ? keycap.label : character;
+    character === ' ' || character === '\t' || character === '\n'
+      ? keycap.label
+      : character;
   return { keycap, shiftCode, label };
 }
 

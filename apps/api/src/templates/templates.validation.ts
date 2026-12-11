@@ -1,4 +1,8 @@
 import { HttpException } from '@nestjs/common';
+import {
+  isValidTypingText,
+  normalizeTypingText,
+} from '../../../../packages/typing-core/dist/index';
 import { approvedSpeedConfig } from '../speed/speed.service';
 
 export function invalidTemplate(message: string): never {
@@ -31,16 +35,25 @@ export function templateContent(
     value,
     type === 'TEXT' ? ['text'] : ['text', 'mode', 'preset'],
   );
-  const { text, mode, preset } = input;
+  const { text: rawText, mode, preset } = input;
+  if (typeof rawText !== 'string')
+    invalidTemplate(
+      'Use 20–5,000 printable US-QWERTY, code, or Vietnamese characters without HTML',
+    );
+  const text = normalizeTypingText(rawText);
   if (
-    typeof text !== 'string' ||
     text.length < 20 ||
     text.length > 5000 ||
-    !/^[\x20-\x7e]+$/.test(text) ||
+    !isValidTypingText(text) ||
+    (type === 'GAME_CONTENT' && /[\n\t]/.test(text)) ||
     !text.trim() ||
-    /<\s*(?:\/?[a-z]|!|\?)[^>]*>/i.test(text)
+    /<\s*(?:\/?(?:script|style|iframe|object|embed|svg|img|div|span|a|p|body|html)|!|\?)[^>]*>/i.test(
+      text,
+    )
   )
-    invalidTemplate('Use 20–5,000 printable US-QWERTY characters without HTML');
+    invalidTemplate(
+      'Use 20–5,000 printable US-QWERTY, code, or Vietnamese characters without HTML',
+    );
   if (type === 'TEXT') return { text };
   if (
     (mode !== 'TIME' && mode !== 'WORDS') ||

@@ -178,3 +178,35 @@ test('corrected positions never inflate final count across generated edit traces
     assert.ok(result.effectiveWpm >= 0);
   }
 });
+
+test('supports multiline code with Enter, Tab and programming symbols', () => {
+  assert.deepEqual(normalizeKey('Enter', true, '\n', true), {
+    kind: 'INSERT',
+    char: '\n',
+    preventDefault: true,
+  });
+  assert.equal(normalizeKey('Enter', true, 'a', true), null);
+
+  const code = 'if (a === b) {\n\treturn x;\n}';
+  const events = Array.from(code, (char, idx) => insert(idx + 1, char, idx * 80));
+  const state = replayEvents(code, events);
+  const result = metrics(state);
+  assert.equal(result.completed, true);
+  assert.equal(result.firstTryAccuracy, 100);
+  assert.equal(result.scoredCorrectCount, code.length);
+});
+
+test('supports Vietnamese Unicode characters and rejects control chars', () => {
+  const text = 'Tiếng Việt có dấu, Đà Nẵng!';
+  assert.deepEqual(normalizeKey('ế', true, 'ế', true), {
+    kind: 'INSERT',
+    char: 'ế',
+    preventDefault: true,
+  });
+  const events = Array.from(text, (char, idx) => insert(idx + 1, char, idx * 90));
+  const state = replayEvents(text, events);
+  const result = metrics(state);
+  assert.equal(result.completed, true);
+  assert.equal(result.firstTryAccuracy, 100);
+  assert.throws(() => replayEvents('a', [insert(1, '\x00', 10)]), InvalidEvent);
+});

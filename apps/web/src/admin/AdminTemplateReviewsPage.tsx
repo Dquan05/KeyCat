@@ -1,7 +1,12 @@
 import { useT } from '../Locale';
 import { useEffect, useState } from 'react';
+import { TbRefresh } from 'react-icons/tb';
+import { Button } from '../components/ui/Button';
+import { KeyCatPagination } from '../components/ui/KeyCatPagination';
 import { PageHeading } from '../components/ui/PageHeading';
+import { useToast } from '../components/ui/Toast';
 import { ApiError, apiMessage } from '../auth/auth-api';
+import { AdminSlideOverDrawer, AdminStatusBadge } from './admin-ui';
 import {
   decideReview,
   getReview,
@@ -18,19 +23,23 @@ const statusLabels = {
   REJECTED: 'adminRejected',
 } as const;
 
-export function AdminTemplateReviewsPage() {
+export function AdminTemplateReviewsPage({
+  embedded = false,
+}: {
+  embedded?: boolean;
+} = {}) {
   const t = useT();
+  const toast = useToast();
   const [status, setStatus] = useState<ReviewStatus>('PENDING_REVIEW');
   const [items, setItems] = useState<ReviewSummary[]>([]);
   const [cursor, setCursor] = useState('');
   const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [pageNum, setPageNum] = useState(1);
   const [selected, setSelected] = useState<ReviewSummary | null>(null);
   const [detail, setDetail] = useState<ReviewDetail | null>(null);
   const [reason, setReason] = useState('');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState('');
-  const [error, setError] = useState('');
   const [revision, setRevision] = useState(0);
 
   useEffect(() => {
@@ -43,7 +52,7 @@ export function AdminTemplateReviewsPage() {
         setNextCursor(meta.nextCursor ?? null);
       })
       .catch((cause) => {
-        if (active) setError(apiMessage(cause));
+        if (active) toast.error(apiMessage(cause));
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -61,7 +70,7 @@ export function AdminTemplateReviewsPage() {
         if (active) setDetail(review);
       })
       .catch((cause) => {
-        if (active) setError(apiMessage(cause));
+        if (active) toast.error(apiMessage(cause));
       });
     return () => {
       active = false;
@@ -72,12 +81,12 @@ export function AdminTemplateReviewsPage() {
     setSelected(item);
     setDetail(null);
     setReason('');
-    setError('');
   }
 
   function refresh() {
     select(null);
     setCursor('');
+    setPageNum(1);
     setRevision((current) => current + 1);
   }
 
@@ -85,16 +94,14 @@ export function AdminTemplateReviewsPage() {
     if (!detail || busy) return;
     const message = reason.trim();
     if (action !== 'APPROVE' && !message) {
-      setError(t('adminEnterReason'));
+      toast.error(t('adminEnterReason'));
       return;
     }
     setBusy(true);
-    setError('');
-    setNotice('');
     try {
       if (action === 'HIDE') await hideTemplate(detail, message);
       else await decideReview(detail, action, message);
-      setNotice(
+      toast.success(
         action === 'APPROVE'
           ? t('adminVersionApproved')
           : action === 'REJECT'
@@ -108,8 +115,8 @@ export function AdminTemplateReviewsPage() {
         ['REVIEW_CONFLICT', 'TEMPLATE_VERSION_CONFLICT'].includes(cause.code)
       ) {
         refresh();
-        setError(t('adminReviewChanged'));
-      } else setError(apiMessage(cause));
+        toast.error(t('adminReviewChanged'));
+      } else toast.error(apiMessage(cause));
     } finally {
       setBusy(false);
     }
@@ -118,25 +125,27 @@ export function AdminTemplateReviewsPage() {
   const canHide =
     detail?.status === 'APPROVED' &&
     detail.publishedContentVersionId === detail.contentVersionId;
+
   return (
-    <section className="page admin-page">
-      <PageHeading title={t('adminReviews')} />
-      {notice && (
-        <p className="notice" role="status">
-          {notice}
-        </p>
-      )}
-      {error && (
-        <p className="notice notice-error" role="alert">
-          {error}{' '}
-          <button type="button" disabled={busy} onClick={refresh}>
-            {t('adminReload')}
-          </button>
-        </p>
-      )}
-      <div className="admin-layout">
-        <div>
-          <label className="review-filter">
+    <section
+      className={embedded ? 'admin-embedded' : 'page admin-page'}
+      style={{ display: 'grid', gap: '1rem' }}
+    >
+      {!embedded && <PageHeading title={t('adminReviews')} />}
+
+      {/* Filter Toolbar */}
+      <div className="kc-admin-toolbar">
+        <div className="kc-admin-toolbar__group">
+          <label
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '0.5rem',
+              fontSize: '0.82rem',
+              fontWeight: 700,
+              color: 'var(--muted)',
+            }}
+          >
             {t('adminStatus')}
             <select
               value={status}
@@ -144,6 +153,7 @@ export function AdminTemplateReviewsPage() {
               onChange={(event) => {
                 select(null);
                 setCursor('');
+                setPageNum(1);
                 setStatus(event.target.value as ReviewStatus);
               }}
             >
@@ -154,142 +164,246 @@ export function AdminTemplateReviewsPage() {
               ))}
             </select>
           </label>
-          {loading ? (
-            <p role="status">{t('adminLoadingReviews')}</p>
-          ) : items.length ? (
-            <ul className="admin-list">
-              {items.map((item) => (
-                <li key={item.id}>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    aria-pressed={selected?.id === item.id}
-                    onClick={() => {
-                      if (selected?.id !== item.id) select(item);
-                    }}
-                  >
-                    <strong>{item.title}</strong>
-                    <span>
-                      {item.author} · v{item.versionNo}
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            !error && <p className="empty-state">{t('adminEmptyReviews')}</p>
-          )}
-          <div className="actions">
-            {cursor && (
-              <button
-                type="button"
-                disabled={loading || busy}
-                onClick={() => {
-                  select(null);
-                  setCursor('');
-                }}
-              >
-                {t('adminFirstPage')}
-              </button>
-            )}
-            {nextCursor && (
-              <button
-                type="button"
-                disabled={loading || busy}
-                onClick={() => {
-                  select(null);
-                  setCursor(nextCursor);
-                }}
-              >
-                {t('adminNextPage')}
-              </button>
-            )}
-          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={busy}
+            onClick={refresh}
+          >
+            <TbRefresh size={15} aria-hidden="true" />
+            {t('adminReload')}
+          </Button>
         </div>
-        <div className="admin-editor">
-          {selected && !detail && !error && (
-            <p role="status">{t('adminLoadingVersion')}</p>
-          )}
-          {detail && (
-            <>
-              <h2>{detail.title}</h2>
-              <p>
-                {detail.author} · v{detail.versionNo} ·{' '}
-                {t(statusLabels[detail.status])}
-              </p>
-              {detail.type === 'GAME_CONTENT' && (
-                <p>
-                  {t('adminSpeedTest')} {detail.content.config.mode} ·{' '}
-                  {detail.content.config.preset}
-                </p>
-              )}
-              <pre className="review-content">{detail.content.text}</pre>
-              {(detail.sourceName || detail.sourceUrl) && (
-                <p>
-                  {t('adminSource')} {detail.sourceName || detail.sourceUrl}
-                </p>
-              )}
-              {detail.license && (
-                <p>
-                  {t('adminLicense')} {detail.license}
-                </p>
-              )}
-              {detail.attribution && <p>{detail.attribution}</p>}
-              {detail.reason && (
-                <p>
-                  {t('adminReason')}: {detail.reason}
-                </p>
-              )}
-              {(detail.status === 'PENDING_REVIEW' || canHide) && (
-                <>
-                  <label className="review-filter">
-                    {t('adminReason')}{' '}
-                    <textarea
-                      value={reason}
-                      rows={3}
-                      disabled={busy}
-                      maxLength={500}
-                      onChange={(event) => setReason(event.target.value)}
-                    />
-                  </label>
-                  <div className="actions">
-                    {detail.status === 'PENDING_REVIEW' && (
-                      <>
-                        <button
-                          className="button"
-                          type="button"
-                          disabled={busy}
-                          onClick={() => void act('APPROVE')}
-                        >
-                          {t('adminApprove')}
-                        </button>
-                        <button
-                          className="button secondary"
-                          type="button"
-                          disabled={busy}
-                          onClick={() => void act('REJECT')}
-                        >
-                          {t('adminReject')}
-                        </button>
-                      </>
-                    )}
-                    {canHide && (
-                      <button
-                        className="button secondary"
-                        type="button"
-                        disabled={busy}
-                        onClick={() => void act('HIDE')}
-                      >
-                        {t('adminHide')}
-                      </button>
-                    )}
-                  </div>
-                </>
-              )}
-            </>
-          )}
-        </div>
+
+        {!loading && (
+          <span className="kc-admin-count-pill font-mono-typing">
+            {items.length}
+          </span>
+        )}
       </div>
+
+      {/* Full-width Data Table */}
+      <div className="kc-admin-table-card">
+        {loading ? (
+          <p role="status" className="kc-admin-table__empty">
+            {t('adminLoadingReviews')}
+          </p>
+        ) : (
+          <div className="kc-admin-table-wrap">
+            <table className="kc-admin-table">
+              <thead>
+                <tr>
+                  <th>{t('adminReviews')}</th>
+                  <th>Version</th>
+                  <th>Author</th>
+                  <th>{t('adminStatus')}</th>
+                  <th style={{ textAlign: 'right' }}>{t('adminEdit')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {items.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="kc-admin-table__empty">
+                      {t('adminEmptyReviews')}
+                    </td>
+                  </tr>
+                ) : (
+                  items.map((item) => (
+                    <tr
+                      key={item.id}
+                      className="is-clickable"
+                      onClick={() => {
+                        if (!busy) select(item);
+                      }}
+                    >
+                      <td>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          className="kc-admin-table__title-btn"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            select(item);
+                          }}
+                        >
+                          {item.title}
+                        </button>
+                      </td>
+                      <td>
+                        <span className="kc-admin-id-pill font-mono-typing">
+                          v{item.versionNo}
+                        </span>
+                      </td>
+                      <td>{item.author}</td>
+                      <td>
+                        <AdminStatusBadge
+                          status={item.status}
+                          label={t(statusLabels[item.status])}
+                        />
+                      </td>
+                      <td
+                        style={{ textAlign: 'right' }}
+                        className="kc-admin-table__action"
+                      >
+                        {t('adminApprove')} / {t('adminReject')} →
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      <KeyCatPagination
+        mode="cursor"
+        page={pageNum}
+        hasPrev={Boolean(cursor)}
+        hasNext={Boolean(nextCursor)}
+        disabled={loading || busy}
+        prevLabel={`← ${t('adminFirstPage')}`}
+        nextLabel={`${t('adminNextPage')} →`}
+        onFirst={() => {
+          select(null);
+          setCursor('');
+          setPageNum(1);
+        }}
+        onNext={() => {
+          if (nextCursor) {
+            select(null);
+            setCursor(nextCursor);
+            setPageNum((p) => p + 1);
+          }
+        }}
+      />
+
+      {/* Slide-over Drawer: Review Detail & Decision */}
+      <AdminSlideOverDrawer
+        open={!!selected}
+        onOpenChange={(open) => {
+          if (!open) select(null);
+        }}
+        title={detail?.title ?? selected?.title ?? ''}
+        subtitle={
+          selected ? `${selected.author} · v${selected.versionNo}` : undefined
+        }
+        badge={
+          selected ? (
+            <AdminStatusBadge
+              status={detail?.status ?? selected.status}
+              label={t(statusLabels[detail?.status ?? selected.status])}
+            />
+          ) : undefined
+        }
+        closeLabel={t('cancel')}
+      >
+        {selected && !detail && (
+          <p role="status">{t('adminLoadingVersion')}</p>
+        )}
+        {detail && (
+          <>
+            {detail.type === 'GAME_CONTENT' && (
+              <div className="kc-drawer-section">
+                <span style={{ fontSize: '0.82rem', fontWeight: 700 }}>
+                  {t('adminSpeedTest')}: {detail.content.config.mode} ·{' '}
+                  {detail.content.config.preset}
+                </span>
+              </div>
+            )}
+
+            {(detail.sourceName ||
+              detail.sourceUrl ||
+              detail.license ||
+              detail.attribution ||
+              detail.reason) && (
+              <dl className="kc-admin-meta-grid">
+                {(detail.sourceName || detail.sourceUrl) && (
+                  <div className="kc-admin-meta-item">
+                    <dt>{t('adminSource')}</dt>
+                    <dd>{detail.sourceName || detail.sourceUrl}</dd>
+                  </div>
+                )}
+                {detail.license && (
+                  <div className="kc-admin-meta-item">
+                    <dt>{t('adminLicense')}</dt>
+                    <dd>{detail.license}</dd>
+                  </div>
+                )}
+                {detail.attribution && (
+                  <div className="kc-admin-meta-item">
+                    <dt>Attribution</dt>
+                    <dd>{detail.attribution}</dd>
+                  </div>
+                )}
+                {detail.reason && (
+                  <div className="kc-admin-meta-item">
+                    <dt>{t('adminReason')}</dt>
+                    <dd>{detail.reason}</dd>
+                  </div>
+                )}
+              </dl>
+            )}
+
+            <div className="kc-drawer-section">
+              <pre
+                className="review-content font-mono-typing"
+                style={{ margin: 0 }}
+              >
+                {detail.content.text}
+              </pre>
+            </div>
+
+            {(detail.status === 'PENDING_REVIEW' || canHide) && (
+              <div className="kc-drawer-section">
+                <label>
+                  {t('adminReason')}
+                  <textarea
+                    value={reason}
+                    rows={3}
+                    disabled={busy}
+                    maxLength={500}
+                    onChange={(event) => setReason(event.target.value)}
+                  />
+                </label>
+                <div className="kc-admin-modal-footer">
+                  {detail.status === 'PENDING_REVIEW' && (
+                    <>
+                      <Button
+                        type="button"
+                        variant="accent"
+                        disabled={busy}
+                        onClick={() => void act('APPROVE')}
+                      >
+                        {t('adminApprove')}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={busy}
+                        onClick={() => void act('REJECT')}
+                      >
+                        {t('adminReject')}
+                      </Button>
+                    </>
+                  )}
+                  {canHide && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={busy}
+                      onClick={() => void act('HIDE')}
+                    >
+                      {t('adminHide')}
+                    </Button>
+                  )}
+                </div>
+              </div>
+            )}
+          </>
+        )}
+      </AdminSlideOverDrawer>
     </section>
   );
 }

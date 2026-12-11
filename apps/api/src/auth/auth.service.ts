@@ -347,7 +347,7 @@ export class AuthService {
     });
   }
 
-  async login(dto: LoginDto, ip: string) {
+  async login(dto: LoginDto, ip: string, requireAdmin = false) {
     const raw = (dto.identifier ?? dto.email ?? '').trim();
     if (!raw) throw AUTH_INVALID();
     const lookup = raw.toLowerCase();
@@ -365,6 +365,7 @@ export class AuthService {
         });
     if (!user || !(await argon2.verify(user.passwordHash, dto.password)))
       throw AUTH_INVALID();
+    if (requireAdmin && user.role !== 'ADMIN') throw AUTH_INVALID();
     if (user.status === 'SUSPENDED')
       throw authError(423, 'ACCOUNT_SUSPENDED', 'Account is suspended');
     if (user.status !== 'ACTIVE') throw AUTH_INVALID();
@@ -372,6 +373,7 @@ export class AuthService {
     const { account, session } = await this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM users WHERE id = ${user.id}::uuid FOR SHARE`;
       const account = await tx.user.findUnique({ where: { id: user.id } });
+      if (requireAdmin && account?.role !== 'ADMIN') throw AUTH_INVALID();
       if (account?.status === 'SUSPENDED')
         throw authError(423, 'ACCOUNT_SUSPENDED', 'Account is suspended');
       if (

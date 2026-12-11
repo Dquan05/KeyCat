@@ -1,47 +1,22 @@
 import type { IconType } from 'react-icons';
 import {
   TbBook2,
-  TbClipboardCheck,
-  TbFileText,
-  TbFlag,
   TbHistory,
   TbLayoutDashboard,
-  TbListCheck,
-  TbPalette,
-  TbPhoto,
   TbSettings,
-  TbShield,
+  TbShieldCheck,
   TbShoppingBag,
-  TbStack2,
+  TbSparkles,
   TbStopwatch,
   TbUsers,
 } from 'react-icons/tb';
 import type { CopyKey } from '../Locale';
 
-type AdminEntry = { label: CopyKey; icon: IconType };
-
-export const adminResources = {
-  courses: { label: 'adminCourses', icon: TbBook2 },
-  sections: { label: 'adminSections', icon: TbStack2 },
-  lessons: { label: 'adminLessons', icon: TbListCheck },
-  'speed-configs': { label: 'adminSpeedTest', icon: TbStopwatch },
-  users: { label: 'adminUsers', icon: TbUsers },
-  themes: { label: 'adminThemes', icon: TbPalette },
-  banners: { label: 'adminBanner', icon: TbPhoto },
-  'site-settings': { label: 'adminSiteSettings', icon: TbSettings },
-  'template-reports': { label: 'adminReports', icon: TbFlag },
-  'audit-logs': { label: 'adminAudit', icon: TbHistory },
-} satisfies Record<string, AdminEntry>;
-
-export type AdminArea = keyof typeof adminResources;
-
-function resource(area: AdminArea) {
-  return { to: '/admin/' + area, ...adminResources[area] };
-}
+export type AdminEntry = { label: CopyKey; icon: IconType };
 
 export const adminOverview = {
   to: '/admin',
-  label: 'adminOverview',
+  label: 'adminOverview' as CopyKey,
   icon: TbLayoutDashboard,
   exact: true,
 } as const;
@@ -53,38 +28,40 @@ export const adminGroups: {
   {
     title: 'adminCurriculumGroup',
     items: [
-      resource('courses'),
-      resource('sections'),
-      resource('lessons'),
-      resource('speed-configs'),
+      { to: '/admin/curriculum', label: 'adminCurriculum', icon: TbBook2 },
+      {
+        to: '/admin/speed-configs',
+        label: 'adminSpeedTest',
+        icon: TbStopwatch,
+      },
     ],
   },
   {
     title: 'adminModerationGroup',
     items: [
-      { to: '/admin/template-reviews', label: 'adminReviews', icon: TbFileText },
-      resource('template-reports'),
-      { to: '/admin/hide-requests', label: 'hideRequests', icon: TbShield },
+      {
+        to: '/admin/moderation',
+        label: 'adminModerationCenter',
+        icon: TbShieldCheck,
+      },
+      { to: '/admin/users', label: 'adminUsers', icon: TbUsers },
     ],
   },
   {
     title: 'adminAppearanceGroup',
     items: [
       { to: '/admin/shop-items', label: 'adminShopItems', icon: TbShoppingBag },
-      resource('themes'),
-      resource('banners'),
-      resource('site-settings'),
+      { to: '/admin/site-config', label: 'adminSiteConfig', icon: TbSettings },
     ],
   },
   {
-    title: 'adminOperationsGroup',
+    title: 'adminSystemGroup',
     items: [
-      resource('users'),
-      resource('audit-logs'),
+      { to: '/admin/audit-logs', label: 'adminAudit', icon: TbHistory },
       {
         to: '/admin/assessment-ai',
         label: 'analysisOperations',
-        icon: TbClipboardCheck,
+        icon: TbSparkles,
       },
     ],
   },

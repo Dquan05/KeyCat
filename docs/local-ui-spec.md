@@ -30,7 +30,7 @@
 | Thành phần | Thiết kế |
 |---|---|
 | Component | Dùng shadcn/ui với Tailwind trên Vite. Ưu tiên Button, Card, Input, Badge, Dialog, Sheet, Tabs, Alert và Table theo nhu cầu từng màn hình. Đưa chúng vào app shell và luồng chính trước, sau đó dùng cùng token ở các trang còn lại. [shadcn/ui trên Vite](https://ui.shadcn.com/docs/installation/vite) |
-| Theme | Sáng dùng nền trắng kem, bề mặt trắng và chữ navy. Tối dùng nền xanh đêm và các khối slate. Giữ `light`/`dark` trong contract cài đặt đã có. Lựa chọn của Guest lưu cục bộ, lựa chọn của Member đồng bộ qua API hiện hành. Hero trang chủ dùng nền xanh đêm chủ đề mèo. |
+| Theme | Hệ màu thương hiệu KeyCat chuẩn (`.agents/rules/design-system.md`): Sáng (`#f2f4f8` / `#ffffff` / `#252e3f`) và Tối (`#1b2230` / `#252e3f` / `#ffffff`), màu nhấn chính cam KeyCat `#f18f4c` (đậm `#d97335`, shadow `#b5571e`). Giữ `light`/`dark` trong contract cài đặt đã có. Khu vực Admin khóa 2 theme Sáng/Tối. Hero trang chủ dùng nền Slate Navy `#1b2230` chủ đề mèo. |
 | Typography | Inter cho giao diện VI/EN, có bộ dấu tiếng Việt và fallback hệ thống. Font giao diện được đóng gói cùng Web. Màn luyện dùng font monospace theo cài đặt hiện có. |
 | Icon | Lucide React dùng nhất quán, cùng kích thước và nét. Nút chỉ có icon có tên truy cập. [Lucide React](https://lucide.dev/guide/react) |
 | Chủ đề mèo | Dùng logo tròn cạnh tên `ketycat`, ảnh mèo ngắm trăng ở trang chủ và mascot ở kết quả và trạng thái trống. Bản tối ưu cho Web nằm trong `apps/web/public/brand`. Ảnh dùng làm avatar lấy từ bộ đã duyệt. |

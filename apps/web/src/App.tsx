@@ -14,11 +14,14 @@ import { logout, restoreSession, type Account } from './auth/auth-api';
 import { apiRequest } from './auth/auth-api';
 import { LessonsPage, LessonDetailPage } from './lessons/LessonPages';
 import { SpeedPage } from './speed/SpeedPage';
-import { AdminResourcePage } from './admin/AdminPage';
 import { AdminOverviewPage } from './admin/AdminOverviewPage';
-import { adminResources, type AdminArea } from './admin/admin-navigation';
-import { AdminHideRequestsPage } from './admin/AdminHideRequestsPage';
-import { AdminTemplateReviewsPage } from './admin/AdminTemplateReviewsPage';
+import { AdminCurriculumPage } from './admin/AdminCurriculumPage';
+import { AdminSpeedConfigsPage } from './admin/AdminSpeedConfigsPage';
+import { AdminModerationPage } from './admin/AdminModerationPage';
+import { AdminUsersPage } from './admin/AdminUsersPage';
+import { AdminSiteConfigPage } from './admin/AdminSiteConfigPage';
+import { AdminSystemLogsPage } from './admin/AdminSystemLogsPage';
+import { ToastProvider } from './components/ui/Toast';
 import { ExplorePage, ExploreTemplatePage } from './explore/ExplorePages';
 import { LeaderboardsPage } from './leaderboards/LeaderboardsPage';
 import { TemplatePage, TemplatesPage } from './templates/TemplatesPages';
@@ -35,12 +38,11 @@ import {
   type Settings,
 } from './profile/ProfilePage';
 
-const AdminAssessmentAiPage = lazy(async () => ({
-  default: (await import('./admin/AdminAssessmentAiPage'))
-    .AdminAssessmentAiPage,
-}));
 const AdminShopItemsPage = lazy(async () => ({
   default: (await import('./admin/AdminShopItemsPage')).AdminShopItemsPage,
+}));
+const AdminAssessmentAiPage = lazy(async () => ({
+  default: (await import('./admin/AdminAssessmentAiPage')).AdminAssessmentAiPage,
 }));
 const CatHousePage = lazy(async () => ({
   default: (await import('./cat-house/CatHousePage')).CatHousePage,
@@ -91,11 +93,23 @@ export function AppRoutes({
     session && 'avatarUrl' in session ? session.avatarUrl : null;
   return (
     <LocaleContext.Provider value={settings.uiLanguage}>
-      <ShopLoadoutProvider signedIn={!!session} themeMode={settings.theme}>
+      <ToastProvider>
+        <ShopLoadoutProvider signedIn={!!session} themeMode={settings.theme}>
       <Routes>
         <Route element={<PublicShell {...shellProps} />}>
           <Route index element={<LandingPage signedIn={!!session} />} />
           <Route path="login" element={<LoginPage onLogin={onLogin} />} />
+          <Route
+            path="admin/login"
+            element={
+              <LoginPage
+                key="admin-login"
+                admin
+                session={session}
+                onLogin={onLogin}
+              />
+            }
+          />
           <Route path="register" element={<RegisterPage />} />
           <Route path="verify-email" element={<VerifyEmailPage />} />
           <Route
@@ -210,32 +224,32 @@ export function AppRoutes({
             element={<WorkspaceShell {...shellProps} admin />}
           >
             <Route index element={<AdminOverviewPage />} />
-            {(Object.keys(adminResources) as AdminArea[]).map((area) => (
-              <Route
-                key={area}
-                path={area}
-                element={
-                  <AdminResourcePage
-                    key={area}
-                    area={area}
-                    currentAdminId={
-                      session && 'id' in session ? session.id : undefined
-                    }
-                  />
-                }
-              />
-            ))}
-            <Route path="hide-requests" element={<AdminHideRequestsPage />} />
+            <Route path="curriculum" element={<AdminCurriculumPage />} />
+            <Route path="courses" element={<AdminCurriculumPage />} />
+            <Route path="sections" element={<AdminCurriculumPage />} />
+            <Route path="lessons" element={<AdminCurriculumPage />} />
+            <Route path="speed-configs" element={<AdminSpeedConfigsPage />} />
+            <Route path="moderation" element={<AdminModerationPage />} />
             <Route
               path="template-reviews"
-              element={<AdminTemplateReviewsPage />}
+              element={<AdminModerationPage defaultTab="reviews" />}
             />
             <Route
-              path="assessment-ai"
+              path="template-reports"
+              element={<AdminModerationPage defaultTab="reports" />}
+            />
+            <Route
+              path="hide-requests"
+              element={<AdminModerationPage defaultTab="hide-requests" />}
+            />
+            <Route
+              path="users"
               element={
-                <Suspense fallback={<RouteLoading />}>
-                  <AdminAssessmentAiPage />
-                </Suspense>
+                <AdminUsersPage
+                  currentAdminId={
+                    session && 'id' in session ? session.id : undefined
+                  }
+                />
               }
             />
             <Route
@@ -246,11 +260,39 @@ export function AppRoutes({
                 </Suspense>
               }
             />
+            <Route
+              path="themes"
+              element={
+                <Suspense fallback={<RouteLoading />}>
+                  <AdminShopItemsPage />
+                </Suspense>
+              }
+            />
+            <Route path="site-config" element={<AdminSiteConfigPage />} />
+            <Route
+              path="site-settings"
+              element={<AdminSiteConfigPage defaultTab="settings" />}
+            />
+            <Route
+              path="banners"
+              element={<AdminSiteConfigPage defaultTab="banners" />}
+            />
+            <Route path="system-logs" element={<AdminSystemLogsPage />} />
+            <Route path="audit-logs" element={<AdminSystemLogsPage />} />
+            <Route
+              path="assessment-ai"
+              element={
+                <Suspense fallback={<RouteLoading />}>
+                  <AdminAssessmentAiPage />
+                </Suspense>
+              }
+            />
             <Route path="*" element={<NotFoundPage />} />
           </Route>
         </Route>
       </Routes>
       </ShopLoadoutProvider>
+      </ToastProvider>
     </LocaleContext.Provider>
   );
 }

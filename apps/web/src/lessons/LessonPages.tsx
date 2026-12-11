@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import {
   TbArrowLeft,
   TbBook2,
   TbCheck,
+  TbFolder,
   TbKeyboard,
   TbPlayerPlay,
   TbSearch,
@@ -19,7 +20,14 @@ import { useT } from '../Locale';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { PageHeading } from '../components/ui/PageHeading';
-import { getLessons, type Lesson } from './lessons-api';
+import {
+  getCourses,
+  getCourseSections,
+  getLessons,
+  type Course,
+  type Lesson,
+  type Section,
+} from './lessons-api';
 
 const lessonTypes = {
   INTRO: 'intro',
@@ -59,6 +67,9 @@ function LessonTypeGraphic({ type }: { type: string }) {
 
 export function LessonsPage() {
   const t = useT();
+  const [courses, setCourses] = useState<Course[]>([]);
+  const [courseId, setCourseId] = useState('');
+  const [sections, setSections] = useState<Section[]>([]);
   const [items, setItems] = useState<Lesson[]>([]);
   const [filter, setFilter] = useState('');
   const [cursor, setCursor] = useState('');
@@ -69,9 +80,42 @@ export function LessonsPage() {
 
   useEffect(() => {
     let active = true;
+    void getCourses()
+      .then(({ data }) => {
+        if (!active) return;
+        setCourses(data.items);
+        if (data.items.length === 1) setCourseId(data.items[0].id);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    const targetCourseId = courseId || courses[0]?.id;
+    if (!targetCourseId) {
+      setSections([]);
+      return;
+    }
+    let active = true;
+    void getCourseSections(targetCourseId)
+      .then(({ data }) => {
+        if (active) setSections(data.items);
+      })
+      .catch(() => {
+        if (active) setSections([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [courseId, courses]);
+
+  useEffect(() => {
+    let active = true;
     setLoading(true);
     setError('');
-    void getLessons({ cursor, lessonType: filter })
+    void getLessons({ cursor, lessonType: filter, courseId: courseId || undefined })
       .then(({ data, meta }) => {
         if (!active) return;
         setItems((old) => (cursor ? [...old, ...data.items] : data.items));
@@ -86,7 +130,7 @@ export function LessonsPage() {
     return () => {
       active = false;
     };
-  }, [cursor, filter, retry]);
+  }, [cursor, filter, courseId, retry]);
 
   function selectFilter(nextFilter: string) {
     setItems([]);
@@ -96,9 +140,120 @@ export function LessonsPage() {
     setFilter(nextFilter);
   }
 
+  function selectCourse(nextCourseId: string) {
+    setItems([]);
+    setCursor('');
+    setNextCursor(null);
+    setLoading(true);
+    setCourseId(nextCourseId);
+  }
+
+  const groupedSections = useMemo(() => {
+    if (!sections.length) return null;
+    const bySection = new Map<string, Lesson[]>();
+    const ungrouped: Lesson[] = [];
+    for (const item of items) {
+      if (item.sectionId && sections.some((s) => s.id === item.sectionId)) {
+        const list = bySection.get(item.sectionId) ?? [];
+        list.push(item);
+        bySection.set(item.sectionId, list);
+      } else {
+        ungrouped.push(item);
+      }
+    }
+    const groups = sections
+      .map((sec) => ({
+        section: sec,
+        lessons: bySection.get(sec.id) ?? [],
+      }))
+      .filter((g) => g.lessons.length > 0);
+    if (ungrouped.length > 0) {
+      groups.push({
+        section: {
+          id: 'other',
+          courseId: '',
+          title: t('lessons'),
+          orderIndex: 999,
+        },
+        lessons: ungrouped,
+      });
+    }
+    return groups.length > 0 ? groups : null;
+  }, [items, sections, t]);
+
+  function renderLessonTile(item: Lesson) {
+    const stars = item.best?.stars ?? 0;
+    const passed = Boolean(item.best);
+    const isIntro = item.lessonType === 'INTRO';
+    return (
+      <Link
+        key={item.id}
+        to={'/lessons/' + item.id}
+        className={`kc-lesson-tile${passed ? ' is-completed' : ''}`}
+        aria-label={`${t('viewLesson')} ${item.title}`}
+      >
+        <div className="kc-lesson-tile__head">
+          <span className="kc-lesson-tile__num font-mono-typing">
+            {item.courseOrdinal}
+          </span>
+          {item.best?.effectiveWpm != null && (
+            <span className="kc-lesson-tile__wpm font-mono-typing">
+              {item.best.effectiveWpm}
+            </span>
+          )}
+        </div>
+
+        <div className="kc-lesson-tile__center">
+          <LessonTypeGraphic type={item.lessonType} />
+          {isIntro && passed ? (
+            <span className="kc-tile-check" aria-hidden="true">
+              <TbCheck size={16} />
+            </span>
+          ) : (
+            <div className="kc-tile-stars" aria-hidden="true">
+              {[1, 2, 3, 4, 5].map((idx) =>
+                idx <= stars ? (
+                  <TbStarFilled key={idx} size={16} className="is-filled" />
+                ) : (
+                  <TbStar key={idx} size={16} className="is-empty" />
+                ),
+              )}
+            </div>
+          )}
+        </div>
+
+        <div className="kc-lesson-tile__foot">
+          <span>{item.title}</span>
+        </div>
+      </Link>
+    );
+  }
+
   return (
     <section className="page kc-lessons-page">
       <PageHeading title={t('lessons')} description={t('chooseAny')} />
+
+      {courses.length > 1 && (
+        <div className="kc-pill-group" style={{ marginBottom: '0.75rem' }}>
+          <button
+            type="button"
+            className={`kc-pill-btn${courseId === '' ? ' is-active' : ''}`}
+            onClick={() => selectCourse('')}
+          >
+            {t('lessonsAllCourses')}
+          </button>
+          {courses.map((course) => (
+            <button
+              key={course.id}
+              type="button"
+              className={`kc-pill-btn${courseId === course.id ? ' is-active' : ''}`}
+              onClick={() => selectCourse(course.id)}
+            >
+              {course.title}
+            </button>
+          ))}
+        </div>
+      )}
 
       <div
         className="kc-lessons-filter-bar"
@@ -145,60 +300,32 @@ export function LessonsPage() {
         <p className="empty-state">{t('noLessons')}</p>
       )}
 
-      {items.length > 0 && (
-        <div className="kc-lessons-grid">
-          {items.map((item) => {
-            const stars = item.best?.stars ?? 0;
-            const passed = Boolean(item.best);
-            const isIntro = item.lessonType === 'INTRO';
+      {items.length > 0 && groupedSections ? (
+        <div className="kc-lesson-sections">
+          {groupedSections.map(({ section, lessons: secLessons }) => {
+            const doneCount = secLessons.filter((l) => Boolean(l.best)).length;
             return (
-              <Link
-                key={item.id}
-                to={'/lessons/' + item.id}
-                className={`kc-lesson-tile${passed ? ' is-completed' : ''}`}
-                aria-label={`${t('viewLesson')} ${item.title}`}
-              >
-                <div className="kc-lesson-tile__head">
-                  <span className="kc-lesson-tile__num font-mono-typing">
-                    {item.courseOrdinal}
+              <div key={section.id} className="kc-lesson-section-group">
+                <div className="kc-lesson-section-head">
+                  <div className="kc-lesson-section-title">
+                    <TbFolder size={18} aria-hidden="true" />
+                    <h2>{section.title}</h2>
+                  </div>
+                  <span className="kc-lesson-section-progress font-mono-typing">
+                    {doneCount}/{secLessons.length} {t('lessonsCompletedCount')}
                   </span>
-                  {item.best?.effectiveWpm != null && (
-                    <span className="kc-lesson-tile__wpm font-mono-typing">
-                      {item.best.effectiveWpm}
-                    </span>
-                  )}
                 </div>
-
-                <div className="kc-lesson-tile__center">
-                  <LessonTypeGraphic type={item.lessonType} />
-                  {isIntro && passed ? (
-                    <span className="kc-tile-check" aria-hidden="true">
-                      <TbCheck size={16} />
-                    </span>
-                  ) : (
-                    <div className="kc-tile-stars" aria-hidden="true">
-                      {[1, 2, 3, 4, 5].map((idx) =>
-                        idx <= stars ? (
-                          <TbStarFilled
-                            key={idx}
-                            size={16}
-                            className="is-filled"
-                          />
-                        ) : (
-                          <TbStar key={idx} size={16} className="is-empty" />
-                        ),
-                      )}
-                    </div>
-                  )}
+                <div className="kc-lessons-grid">
+                  {secLessons.map(renderLessonTile)}
                 </div>
-
-                <div className="kc-lesson-tile__foot">
-                  <span>{item.title}</span>
-                </div>
-              </Link>
+              </div>
             );
           })}
         </div>
+      ) : (
+        items.length > 0 && (
+          <div className="kc-lessons-grid">{items.map(renderLessonTile)}</div>
+        )
       )}
 
       {nextCursor && !error && (
