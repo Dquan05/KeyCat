@@ -12,12 +12,17 @@ test('public, member and admin routes render the intended shells', async () => {
   });
   try {
     const { AppRoutes } = await vite.ssrLoadModule('/src/App.tsx');
-    for (const [path, session, heading] of [
-      ['/', null, 'Gõ vững từ những phím đầu tiên.'],
-      ['/login', null, 'Đăng nhập'],
-      ['/dashboard', { role: 'MEMBER' }, 'Bảng điều khiển'],
-      ['/lessons', { role: 'MEMBER' }, 'Bài học'],
-      ['/admin', { role: 'ADMIN' }, 'Quản trị'],
+    for (const [path, session, heading, shell] of [
+      ['/', null, 'Gõ phím nhanh như', 'public'],
+      ['/explore', null, 'Khám phá', 'public'],
+      ['/explore', { role: 'MEMBER' }, 'Khám phá', 'member'],
+      ['/login', null, 'Đăng nhập', 'public'],
+      ['/dashboard', { role: 'MEMBER' }, 'Bảng điều khiển', 'member'],
+      ['/lessons', { role: 'MEMBER' }, 'Bài học', 'member'],
+      ['/settings', { role: 'MEMBER' }, 'Cài đặt tài khoản', 'member'],
+      ['/admin', { role: 'ADMIN' }, 'Quản trị', 'admin'],
+      ['/admin/courses', { role: 'ADMIN' }, 'Khóa học', 'admin'],
+      ['/admin/audit-logs', { role: 'ADMIN' }, 'Nhật ký kiểm toán', 'admin'],
     ]) {
       const html = renderToString(
         createElement(
@@ -26,6 +31,9 @@ test('public, member and admin routes render the intended shells', async () => {
           createElement(AppRoutes, { session }),
         ),
       );
+      assert.match(html, new RegExp('data-shell="' + shell + '"'));
+      if (path === '/') assert.match(html, /data-theme="dark"/);
+      if (shell === 'admin') assert.doesNotMatch(html, /data-shell="member"/);
       assert.ok(html.includes(heading), `${path} did not render ${heading}`);
     }
   } finally {
