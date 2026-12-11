@@ -7,14 +7,7 @@ const test = require('node:test');
 const argon2 = require('argon2');
 const { PrismaPg } = require('@prisma/adapter-pg');
 const { PrismaClient } = require('../dist/generated/prisma/client.js');
-require('dotenv').config({
-  path: path.resolve(
-    __dirname,
-    '../../..',
-    process.env.KEYCAT_ENV_FILE || '.env.local',
-  ),
-  quiet: true,
-});
+require('../dist/config/env-files.js').loadApiEnv();
 
 const testUrl = process.env.TEST_DATABASE_URL;
 const isolated = (() => {
@@ -55,9 +48,15 @@ test(
       },
     });
     const port = await freePort();
+    const webOrigin = 'https://keycat.example.test';
     const child = spawn(process.execPath, ['dist/main.js'], {
       cwd: path.resolve(__dirname, '..'),
-      env: { ...process.env, DATABASE_URL: testUrl, API_PORT: String(port) },
+      env: {
+        ...process.env,
+        DATABASE_URL: testUrl,
+        API_PORT: String(port),
+        WEB_ORIGIN: webOrigin,
+      },
       stdio: 'ignore',
     });
     const base = `http://127.0.0.1:${port}/v1`;
@@ -76,9 +75,30 @@ test(
         await new Promise((resolve) => setTimeout(resolve, 100));
       }
       assert.ok(ready, 'API did not start');
+      const crossOrigin = 'https://other.example.test';
+      const preflight = await fetch(`${base}/auth/login`, {
+        method: 'OPTIONS',
+        headers: {
+          origin: crossOrigin,
+          'access-control-request-method': 'POST',
+        },
+      });
+      assert.equal(preflight.headers.get('access-control-allow-origin'), null);
+      assert.equal(
+        preflight.headers.get('access-control-allow-credentials'),
+        null,
+      );
+      const rejectedLogin = await fetch(`${base}/auth/login`, {
+        method: 'POST',
+        headers: { origin: crossOrigin, 'content-type': 'application/json' },
+        body: JSON.stringify({ email: user.email, password }),
+      });
+      assert.equal(rejectedLogin.status, 403);
+      assert.equal((await rejectedLogin.json()).error.code, 'CSRF_REJECTED');
+      assert.equal(rejectedLogin.headers.get('set-cookie'), null);
       const login = await fetch(`${base}/auth/login`, {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: { 'content-type': 'application/json', origin: webOrigin },
         body: JSON.stringify({ email: user.email, password }),
       });
       assert.equal(login.status, 200);
@@ -88,12 +108,18 @@ test(
       const cookie = login.headers.get('set-cookie');
       assert.match(cookie, /HttpOnly/i);
       assert.match(cookie, /SameSite=Lax/i);
+      assert.match(cookie, /; Secure(?:;|$)/i);
+      assert.match(cookie, /Path=\/api\/v1\/auth(?:;|$)/i);
+      assert.equal(login.headers.get('cache-control'), 'no-store');
       const cookiePair = cookie.split(';')[0];
+      assert.equal(Object.hasOwn(loginBody.data, 'refreshToken'), false);
+      assert.equal(Object.hasOwn(loginBody.data.user, 'passwordHash'), false);
 
       const profile = await fetch(`${base}/me`, {
         headers: { authorization: `Bearer ${loginBody.data.accessToken}` },
       });
       assert.equal(profile.status, 200);
+      assert.equal(profile.headers.get('cache-control'), 'no-store');
       assert.equal((await profile.json()).data.id, user.id);
 
       const authHeaders = {
@@ -106,12 +132,23 @@ test(
         body: JSON.stringify({
           displayName: 'KeyCat member',
           timezone: 'Asia/Ho_Chi_Minh',
+          avatarUrl: '/brand/mascot.webp',
         }),
       });
       assert.equal(changedProfile.status, 200);
+      const savedProfile = (await changedProfile.json()).data;
+      assert.equal(savedProfile.displayName, 'KeyCat member');
+      assert.equal(savedProfile.avatarUrl, '/brand/mascot.webp');
+      const invalidAvatar = await fetch(`${base}/me`, {
+        method: 'PATCH',
+        headers: authHeaders,
+        body: JSON.stringify({ avatarUrl: 'https://example.test/image.png' }),
+      });
+      assert.equal(invalidAvatar.status, 400);
+      const storedAvatar = await fetch(`${base}/me`, { headers: authHeaders });
       assert.equal(
-        (await changedProfile.json()).data.displayName,
-        'KeyCat member',
+        (await storedAvatar.json()).data.avatarUrl,
+        '/brand/mascot.webp',
       );
       const invalidZone = await fetch(`${base}/me`, {
         method: 'PATCH',
@@ -164,6 +201,31 @@ test(
       assert.equal(persisted.fontSize, 28);
       assert.equal(persisted.uiLanguage, 'en');
 
+      const otherCookie = loginAgain.headers.get('set-cookie').split(';')[0];
+      const deniedLogout = await fetch(`${base}/auth/logout`, {
+        method: 'POST',
+        headers: { origin: crossOrigin, cookie: otherCookie },
+      });
+      assert.equal(deniedLogout.status, 403);
+      assert.equal(deniedLogout.headers.get('set-cookie'), null);
+      const afterDeniedLogout = await fetch(`${base}/me`, {
+        headers: { authorization: `Bearer ${loginAgainBody.data.accessToken}` },
+      });
+      assert.equal(afterDeniedLogout.status, 200);
+      const logout = await fetch(`${base}/auth/logout`, {
+        method: 'POST',
+        headers: { origin: webOrigin, cookie: otherCookie },
+      });
+      assert.equal(logout.status, 200);
+      assert.match(
+        logout.headers.get('set-cookie'),
+        /Expires=Thu, 01 Jan 1970/i,
+      );
+      const afterLogout = await fetch(`${base}/me`, {
+        headers: { authorization: `Bearer ${loginAgainBody.data.accessToken}` },
+      });
+      assert.equal(afterLogout.status, 401);
+
       const badOrigin = await fetch(`${base}/auth/refresh`, {
         method: 'POST',
         headers: { origin: 'https://evil.example', cookie: cookiePair },
@@ -172,7 +234,7 @@ test(
       assert.equal((await badOrigin.json()).error.code, 'CSRF_REJECTED');
       const refresh = await fetch(`${base}/auth/refresh`, {
         method: 'POST',
-        headers: { origin: process.env.WEB_ORIGIN, cookie: cookiePair },
+        headers: { origin: webOrigin, cookie: cookiePair },
       });
       assert.equal(refresh.status, 200);
       const refreshedBody = await refresh.json();
@@ -186,7 +248,7 @@ test(
       assert.equal(oldAccess.status, 401);
       const reuse = await fetch(`${base}/auth/refresh`, {
         method: 'POST',
-        headers: { origin: process.env.WEB_ORIGIN, cookie: cookiePair },
+        headers: { origin: webOrigin, cookie: cookiePair },
       });
       assert.equal(reuse.status, 401);
       const newAccess = await fetch(`${base}/me`, {

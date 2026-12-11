@@ -1,11 +1,7 @@
-import { config } from 'dotenv';
 import { defineConfig } from 'prisma/config';
-import { resolve } from 'node:path';
+import { loadApiEnv } from './src/config/env-files';
 
-config({
-  path: resolve(__dirname, '../..', process.env.KEYCAT_ENV_FILE || '.env'),
-  quiet: true,
-});
+loadApiEnv();
 
 export default defineConfig({
   schema: 'prisma/schema.prisma',

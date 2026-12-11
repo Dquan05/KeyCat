@@ -46,6 +46,8 @@ test(
     let child;
     let previousVersion;
     let changedTarget;
+    const coachActorIds = [];
+    const coachTraceIds = [];
     try {
       await seedLessons(prisma);
       await seedSpeedConfigs(prisma);
@@ -146,10 +148,29 @@ test(
           passwordHash: await argon2.hash(password),
         },
       });
+      const coachAdmin = await prisma.user.create({
+        data: {
+          email: `coach-admin-${marker}@example.test`,
+          username: `coach_admin_${marker}`,
+          passwordHash: await argon2.hash(password),
+          role: 'ADMIN',
+          emailVerifiedAt: new Date(),
+        },
+      });
+      coachActorIds.push(user.id, coachAdmin.id);
       const port = await freePort();
       child = spawn(process.execPath, ['dist/main.js'], {
         cwd: path.resolve(__dirname, '..'),
-        env: { ...process.env, DATABASE_URL: testUrl, API_PORT: String(port) },
+        env: {
+          ...process.env,
+          DATABASE_URL: testUrl,
+          API_PORT: String(port),
+          ASSESSMENT_AI_MODE: 'mock',
+          ADMIN_AI_MODE: 'mock',
+          ASSESSMENT_AI_DAILY_USER_LIMIT: '2',
+          ASSESSMENT_AI_DAILY_PROJECT_LIMIT: '20',
+          ADMIN_AI_DAILY_PROJECT_LIMIT: '5',
+        },
         stdio: 'ignore',
       });
       const base = `http://127.0.0.1:${port}/v1`;
@@ -174,6 +195,7 @@ test(
       const token = await login(user);
       const otherToken = await login(other);
       const unverifiedToken = await login(unverified);
+      const adminToken = await login(coachAdmin);
       const call = async (route, auth = token, method = 'GET', body, key) => {
         const response = await fetch(`${base}${route}`, {
           method,
@@ -184,7 +206,17 @@ test(
           },
           ...(body ? { body: JSON.stringify(body) } : {}),
         });
-        return { status: response.status, body: await response.json() };
+        const payload = await response.json();
+        if (
+          response.ok &&
+          method === 'POST' &&
+          [
+            '/typing-assessment/analysis',
+            '/admin/assessment-ai/fixture',
+          ].includes(route)
+        )
+          coachTraceIds.push(payload.meta.requestId);
+        return { status: response.status, body: payload };
       };
       const courses = await call('/courses');
       assert.equal(courses.status, 200);
@@ -206,12 +238,15 @@ test(
       assert.equal(sections.status, 200);
       assert.deepEqual(
         sections.body.data.items.map((item) => item.orderIndex),
-        [1, 2, 3],
+        [1, 2, 3, 4],
       );
       const all = await call(`/lessons?courseId=${seedCourse.id}`);
-      const last = all.body.data.items.find((item) => item.courseOrdinal === 6);
-      assert.ok(last, 'Seed course must contain lesson 6');
-      assert.equal(last.courseOrdinal, 6);
+      assert.deepEqual(
+        all.body.data.items.map((item) => item.courseOrdinal),
+        [1, 2, 3, 4, 5, 6, 7, 8, 9],
+      );
+      const last = all.body.data.items.at(-1);
+      assert.equal(last.lessonType, 'REVIEW');
       assert.equal((await call(`/lessons/${last.id}`)).status, 200);
       assert.equal(
         (await call(`/lessons/${draftFixture.lesson.id}`)).status,
@@ -342,6 +377,28 @@ test(
       assert.equal(finish.status, 200);
       assert.equal(finish.body.data.status, 'COMPLETED');
       assert.ok(finish.body.data.result.score < 999999);
+      assert.equal(finish.body.data.result.fishEarned, 10);
+      assert.ok(finish.body.data.result.scoredCorrectCount > 0);
+      const savedResult = await call(`/practice/attempts/${attemptId}`, token);
+      assert.equal(
+        savedResult.body.data.result.scoredCorrectCount,
+        finish.body.data.result.scoredCorrectCount,
+      );
+      assert.equal(savedResult.body.data.result.fishEarned, 10);
+      assert.equal((await call('/me/cat-house', token)).body.data.balance, 10);
+      assert.equal(
+        (await call('/me/cat-house/avatars/cloud/redeem', token, 'POST', {}))
+          .body.error.code,
+        'FISH_INSUFFICIENT',
+      );
+      assert.equal(
+        (
+          await call('/me', token, 'PATCH', {
+            avatarUrl: '/brand/tappo-cloud.webp',
+          })
+        ).body.error.code,
+        'AVATAR_NOT_OWNED',
+      );
       const repeat = await call(
         `/practice/attempts/${attemptId}/finish`,
         token,
@@ -350,6 +407,7 @@ test(
         `finish-${marker}`,
       );
       assert.deepEqual(repeat.body.data, finish.body.data);
+      assert.equal((await call('/me/cat-house', token)).body.data.balance, 10);
       assert.equal(
         (
           await call(
@@ -413,18 +471,16 @@ test(
       const largeProof = { eventLogVersion: 1, events: largeEvents };
       const largeBytes = Buffer.byteLength(JSON.stringify(largeProof));
       assert.ok(largeBytes > 100 * 1024 && largeBytes < 256 * 1024);
-      assert.equal(
-        (
-          await call(
-            `/practice/attempts/${largeId}/finish`,
-            token,
-            'POST',
-            largeProof,
-            `large-${marker}`,
-          )
-        ).status,
-        200,
+      const largeFinish = await call(
+        `/practice/attempts/${largeId}/finish`,
+        token,
+        'POST',
+        largeProof,
+        `large-${marker}`,
       );
+      assert.equal(largeFinish.status, 200);
+      assert.equal(largeFinish.body.data.result.fishEarned, undefined);
+      assert.equal((await call('/me/cat-house', token)).body.data.balance, 10);
       const concurrentStart = await call('/practice/attempts', token, 'POST', {
         targetId: mainFixture.target.id,
         requestedMode: 'LESSON',
@@ -744,6 +800,363 @@ test(
       assert.deepEqual(games.body.data.items, [
         { key: 'SPEED_TEST', available: true },
       ]);
+
+      assert.equal((await fetch(`${base}/typing-assessment`)).status, 401);
+      const assessment = (await call('/typing-assessment')).body.data;
+      assert.equal(assessment.latest, null);
+      assert.equal(assessment.best, null);
+      assert.equal(assessment.analysisAvailable, true);
+      const analysisPath = '/typing-assessment/analysis';
+      const adminAnalysisPath = '/admin/assessment-ai';
+      const compare = (auth, body = { locale: 'en' }, key = randomUUID()) =>
+        call(analysisPath, auth, 'POST', body, key);
+      assert.equal(
+        (await compare(token)).body.error.code,
+        'ASSESSMENT_ANALYSIS_NO_RESULT',
+      );
+      assert.equal((await compare(unverifiedToken)).status, 403);
+      assert.equal((await compare(adminToken)).status, 403);
+      assert.equal((await call(adminAnalysisPath, token)).status, 403);
+      assert.equal(
+        (await compare(token, { locale: 'en', userId: other.id })).status,
+        400,
+      );
+      const assessmentBody = {
+        targetId: assessment.targetId,
+        requestedMode: 'ASSESSMENT',
+      };
+      assert.equal(
+        (
+          await call(
+            '/practice/attempts',
+            unverifiedToken,
+            'POST',
+            assessmentBody,
+          )
+        ).status,
+        403,
+      );
+      assert.equal(
+        (
+          await call('/practice/attempts', token, 'POST', {
+            ...assessmentBody,
+            requestedMode: 'LESSON',
+          })
+        ).status,
+        404,
+      );
+      const completedBefore = (await call('/me/stats')).body.data
+        .attemptsCompleted;
+      const assessmentIds = [];
+      let passage;
+      for (const delay of [100, 300, 200]) {
+        const started = await call(
+          '/practice/attempts',
+          token,
+          'POST',
+          assessmentBody,
+        );
+        assert.equal(started.status, 201);
+        const { attemptId: id, contentVersionId, content } = started.body.data;
+        assert.equal(contentVersionId, assessment.testVersionId);
+        if (passage) assert.equal(content.text, passage);
+        passage = content.text;
+        assessmentIds.push(id);
+        assert.equal(
+          (await call(`/practice/attempts/${id}`, otherToken)).status,
+          403,
+        );
+        await prisma.practiceAttempt.update({
+          where: { id },
+          data: { createdAt: new Date(Date.now() - 90_000) },
+        });
+        const proof = {
+          eventLogVersion: 1,
+          events: [...passage].map((char, index) => ({
+            seq: index + 1,
+            kind: 'INSERT',
+            char,
+            activeTimeMs: (index + 1) * delay,
+          })),
+        };
+        const finishAssessment = `/practice/attempts/${id}/finish`;
+        if (delay === 100) {
+          assert.equal(
+            (
+              await call(
+                finishAssessment,
+                token,
+                'POST',
+                { ...proof, events: proof.events.slice(0, -1) },
+                `partial-${marker}`,
+              )
+            ).status,
+            422,
+          );
+        }
+        const key = `assessment-${delay}-${marker}`;
+        const finished = await call(
+          finishAssessment,
+          token,
+          'POST',
+          proof,
+          key,
+        );
+        assert.equal(finished.status, 200);
+        assert.equal(finished.body.data.recorded, true);
+        assert.equal(finished.body.data.result, null);
+        assert.deepEqual(
+          (await call(finishAssessment, token, 'POST', proof, key)).body.data,
+          finished.body.data,
+        );
+        const summary = (await call('/typing-assessment')).body.data;
+        assert.equal(summary.latest.correctCharacters, passage.length);
+        assert.equal(summary.latest.firstTryAccuracy, 100);
+        assert.equal(summary.latest.durationMs, passage.length * delay);
+        assert.ok(
+          summary.latest.keyErrors.every(
+            ({ attempts, mistakes }) => attempts >= 5 && mistakes === 0,
+          ),
+        );
+        if (delay === 100) assert.equal(summary.best, null);
+        else assert.equal(summary.best.durationMs, passage.length * 100);
+      }
+      assert.equal(
+        (await call('/typing-assessment', otherToken)).body.data.latest,
+        null,
+      );
+      assert.equal(
+        (await compare(otherToken)).body.error.code,
+        'ASSESSMENT_ANALYSIS_NO_RESULT',
+      );
+      const repeatKey = randomUUID();
+      const repeated = await Promise.all([
+        compare(token, { locale: 'en' }, repeatKey),
+        compare(token, { locale: 'en' }, repeatKey),
+      ]);
+      assert.deepEqual(
+        repeated.map(({ status }) => status),
+        [200, 200],
+      );
+      assert.deepEqual(repeated[0].body.data, repeated[1].body.data);
+      assert.match(repeated[0].body.data.analysis.summary, /WPM/);
+      assert.ok(
+        repeated[0].body.data.analysis.observations.some(
+          ({ kind }) => kind === 'comparison',
+        ),
+      );
+      assert.equal(
+        (await compare(token, { locale: 'vi' }, repeatKey)).body.error.code,
+        'IDEMPOTENCY_CONFLICT',
+      );
+      const second = await compare(token, { locale: 'vi' });
+      assert.equal(second.status, 200);
+      assert.match(second.body.data.analysis.summary, /^Bài gần nhất/);
+      assert.equal((await compare(token)).body.error.code, 'ANALYSIS_LIMITED');
+      for (const fixture of ['timeout', 'invalid-output', 'untrusted-guide']) {
+        const trial = await call(
+          `${adminAnalysisPath}/fixture`,
+          adminToken,
+          'POST',
+          { locale: 'en', fixture },
+          randomUUID(),
+        );
+        assert.equal(trial.status, 200, JSON.stringify(trial.body));
+        assert.equal(trial.body.data.fallback, fixture !== 'untrusted-guide');
+        assert.ok(
+          !JSON.stringify(trial.body.data).includes('reveal private accounts'),
+        );
+        assert.ok(
+          !JSON.stringify(trial.body.data).includes('lesson:unavailable'),
+        );
+      }
+      const ops = (await call(adminAnalysisPath, adminToken)).body.data;
+      assert.equal(
+        await prisma.assessmentAnalysisReceipt.count({
+          where: { channel: 'member', actorId: user.id },
+        }),
+        2,
+      );
+      assert.ok(ops.admin.used >= 3);
+      for (const trace of ops.traces) {
+        assert.deepEqual(Object.keys(trace).sort(), [
+          'channel',
+          'createdAt',
+          'durationMs',
+          'id',
+          'mode',
+          'model',
+          'promptVersion',
+          'requestId',
+          'sourceRefs',
+          'status',
+        ]);
+      }
+      const traceText = JSON.stringify(ops.traces);
+      assert.equal(traceText.includes(user.id), false);
+      assert.equal(traceText.includes(user.email), false);
+      assert.equal(traceText.includes(passage), false);
+      assert.equal(
+        await prisma.typingAssessment.count({ where: { userId: user.id } }),
+        1,
+      );
+      assert.equal(
+        await prisma.practiceResult.count({
+          where: { attemptId: { in: assessmentIds } },
+        }),
+        0,
+      );
+      assert.equal(
+        await prisma.practiceKeyStat.count({
+          where: { attemptId: { in: assessmentIds } },
+        }),
+        0,
+      );
+      assert.equal(
+        (await call('/me/stats')).body.data.attemptsCompleted,
+        completedBefore,
+      );
+      assert.ok(
+        (await call('/me/history')).body.data.items.every(
+          ({ mode }) => mode !== 'ASSESSMENT',
+        ),
+      );
+      const abandonedAssessment = (
+        await call('/practice/attempts', token, 'POST', assessmentBody)
+      ).body.data;
+      assert.equal(
+        (
+          await call(
+            `/practice/attempts/${abandonedAssessment.attemptId}/abandon`,
+            token,
+            'POST',
+            {},
+            `assessment-abandon-${marker}`,
+          )
+        ).status,
+        200,
+      );
+      assert.equal(
+        (await call('/typing-assessment')).body.data.latest.durationMs,
+        passage.length * 200,
+      );
+
+      for (const lesson of all.body.data.items) {
+        const start = await call('/practice/attempts', otherToken, 'POST', {
+          targetId: lesson.practiceTargetId,
+          requestedMode: 'LESSON',
+        });
+        assert.equal(start.status, 201);
+        const { attemptId: seedAttemptId, content: seedContent } =
+          start.body.data;
+        await prisma.practiceAttempt.update({
+          where: { id: seedAttemptId },
+          data: { createdAt: new Date(Date.now() - 120_000) },
+        });
+        const finish = await call(
+          `/practice/attempts/${seedAttemptId}/finish`,
+          otherToken,
+          'POST',
+          {
+            eventLogVersion: 1,
+            events: [...seedContent.text].map((char, index) => ({
+              seq: index + 1,
+              kind: 'INSERT',
+              char,
+              activeTimeMs: (index + 1) * 500,
+            })),
+          },
+          randomUUID(),
+        );
+        assert.equal(finish.status, 200);
+        assert.equal(finish.body.data.result.passed, true);
+        assert.equal(finish.body.data.result.fishEarned, 10);
+      }
+      assert.equal(
+        (await call('/me/cat-house', otherToken)).body.data.balance,
+        90,
+      );
+      for (const [key, remaining] of [
+        ['cloud', 60],
+        ['star', 0],
+      ]) {
+        const redeem = await call(
+          `/me/cat-house/avatars/${key}/redeem`,
+          otherToken,
+          'POST',
+          {},
+        );
+        assert.equal(redeem.status, 200);
+        assert.equal(redeem.body.data.balance, remaining);
+        assert.equal(
+          redeem.body.data.avatars.find((avatar) => avatar.key === key).owned,
+          true,
+        );
+      }
+      const oldAttempt = (
+        await call('/practice/attempts', token, 'POST', assessmentBody)
+      ).body.data;
+      const replacement = await prisma.contentVersion.create({
+        data: {
+          targetId: assessment.targetId,
+          versionNo: 2,
+          contentKind: 'TEXT',
+          contentText: passage,
+          contentHash: createHash('sha256').update(passage).digest('hex'),
+          configJson: {},
+          publishedAt: new Date(),
+        },
+      });
+      try {
+        await prisma.practiceTarget.update({
+          where: { id: assessment.targetId },
+          data: { currentContentVersionId: replacement.id },
+        });
+        assert.equal((await call('/typing-assessment')).body.data.latest, null);
+        assert.equal(
+          (await compare(token)).body.error.code,
+          'ASSESSMENT_ANALYSIS_NO_RESULT',
+        );
+        const oldFinish = await call(
+          `/practice/attempts/${oldAttempt.attemptId}/finish`,
+          token,
+          'POST',
+          {
+            eventLogVersion: 1,
+            events: [...passage].map((char, index) => ({
+              seq: index + 1,
+              kind: 'INSERT',
+              char,
+              activeTimeMs: index,
+            })),
+          },
+          `assessment-old-version-${marker}`,
+        );
+        assert.equal(oldFinish.status, 200);
+        assert.equal(oldFinish.body.data.recorded, false);
+        assert.equal((await call('/typing-assessment')).body.data.latest, null);
+      } finally {
+        await prisma.practiceTarget.update({
+          where: { id: assessment.targetId },
+          data: { currentContentVersionId: assessment.testVersionId },
+        });
+        await prisma.contentVersion.delete({ where: { id: replacement.id } });
+      }
+      await prisma.practiceAttempt.updateMany({
+        where: { id: { in: assessmentIds } },
+        data: { expiresAt: new Date(Date.now() - 1000) },
+      });
+      await cleanup.pruneAssessmentAttempts();
+      assert.equal(
+        await prisma.practiceAttempt.count({
+          where: { id: { in: assessmentIds } },
+        }),
+        0,
+      );
+      assert.equal(
+        (await call('/typing-assessment')).body.data.latest.durationMs,
+        passage.length * 200,
+      );
     } finally {
       if (changedTarget && previousVersion)
         await prisma.practiceTarget.update({
@@ -751,6 +1164,12 @@ test(
           data: { currentContentVersionId: previousVersion },
         });
       if (child) child.kill();
+      await prisma.assessmentAnalysisTrace.deleteMany({
+        where: { requestId: { in: coachTraceIds } },
+      });
+      await prisma.assessmentAnalysisReceipt.deleteMany({
+        where: { actorId: { in: coachActorIds } },
+      });
       await prisma.$disconnect();
     }
   },

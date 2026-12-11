@@ -24,10 +24,20 @@ import {
 } from '../../../../packages/typing-core/dist/index';
 import type { AuthPrincipal } from '../auth/auth.service';
 import type { Prisma } from '../generated/prisma/client';
-import { PrismaService } from '../persistence/prisma.service';
+import {
+  PrismaService,
+  retryableTransactionError,
+} from '../persistence/prisma.service';
 import { requireUuid } from '../catalog/catalog.service';
 import { ProgressService } from '../progress/progress.service';
+import { recordLessonFish } from '../cat-house/cat-house.service';
 import { approvedSpeedConfig } from '../speed/speed.service';
+import { templateContent } from '../templates/templates.validation';
+import {
+  ASSESSMENT_SCORING_VERSION,
+  assessmentSummary,
+  recordAssessment,
+} from './typing-assessment';
 
 const ATTEMPT_TTL_MS = 30 * 60_000;
 type TextSnapshot = {
@@ -58,8 +68,23 @@ type SpeedSnapshot = {
   punctuationEnabled: boolean;
   numbersEnabled: boolean;
 };
-type Snapshot = TextSnapshot | IntroSnapshot | SpeedSnapshot;
-type Proof = { eventLogVersion: 1; events: TypingEvent[] };
+type TemplateSnapshot = {
+  kind: 'TEMPLATE';
+  text: string;
+  contentHash: string;
+  keyboardLayout: 'US_QWERTY';
+  mode: 'TEMPLATE_TEXT' | 'TEMPLATE_GAME_CONTENT';
+  speedMode?: 'TIME' | 'WORDS';
+  preset?: number;
+};
+type AssessmentSnapshot = Omit<IntroSnapshot, 'kind'> & { kind: 'ASSESSMENT' };
+type Snapshot =
+  | TextSnapshot
+  | IntroSnapshot
+  | SpeedSnapshot
+  | TemplateSnapshot
+  | AssessmentSnapshot;
+type Proof = { eventLogVersion: 1 | 3; events: TypingEvent[] };
 type IntroProof = { eventLogVersion: 2; acknowledged: true };
 
 const error = (status: number, code: string, message: string) =>
@@ -80,7 +105,9 @@ function stable(value: unknown): string {
 function snapshot(value: Prisma.JsonValue): Snapshot {
   if (
     !object(value) ||
-    !['TEXT', 'INTRO', 'SPEED'].includes(String(value.kind)) ||
+    !['TEXT', 'INTRO', 'SPEED', 'TEMPLATE', 'ASSESSMENT'].includes(
+      String(value.kind),
+    ) ||
     typeof value.text !== 'string' ||
     typeof value.contentHash !== 'string' ||
     value.keyboardLayout !== 'US_QWERTY' ||
@@ -95,7 +122,12 @@ function snapshot(value: Prisma.JsonValue): Snapshot {
         value.generatorVersion !== SPEED_GENERATOR_VERSION ||
         typeof value.punctuationEnabled !== 'boolean' ||
         typeof value.numbersEnabled !== 'boolean' ||
-        !['SPEED_TIME', 'SPEED_WORDS'].includes(String(value.mode))))
+        !['SPEED_TIME', 'SPEED_WORDS'].includes(String(value.mode)))) ||
+    (value.kind === 'TEMPLATE' &&
+      value.mode !== 'TEMPLATE_TEXT' &&
+      (value.mode !== 'TEMPLATE_GAME_CONTENT' ||
+        !['TIME', 'WORDS'].includes(String(value.speedMode)) ||
+        typeof value.preset !== 'number'))
   )
     throw error(422, 'POLICY_MISMATCH', 'Invalid attempt snapshot');
   return value as Snapshot;
@@ -103,7 +135,7 @@ function snapshot(value: Prisma.JsonValue): Snapshot {
 function proof(value: unknown): Proof {
   if (
     !object(value) ||
-    value.eventLogVersion !== 1 ||
+    (value.eventLogVersion !== 1 && value.eventLogVersion !== 3) ||
     !Array.isArray(value.events)
   )
     throw error(400, 'INVALID_EVENT_LOG', 'Invalid event log');
@@ -115,7 +147,23 @@ function proof(value: unknown): Proof {
       code: 'EVENT_LOG_TOO_LARGE',
       message: 'Event log too large',
     });
-  for (const event of value.events) {
+  const events =
+    value.eventLogVersion === 3
+      ? value.events.map((event, index) => {
+          if (
+            !Array.isArray(event) ||
+            event.length !== (event[0] === 'INSERT' ? 3 : 2)
+          )
+            throw error(400, 'INVALID_EVENT_LOG', 'Invalid compact event');
+          return {
+            seq: index + 1,
+            kind: event[0],
+            activeTimeMs: event[1],
+            ...(event.length === 3 ? { char: event[2] } : {}),
+          };
+        })
+      : value.events;
+  for (const event of events) {
     if (
       !object(event) ||
       !Number.isInteger(event.seq) ||
@@ -140,7 +188,7 @@ function proof(value: unknown): Proof {
     )
       throw error(400, 'INVALID_EVENT_LOG', 'Invalid event');
   }
-  return value as Proof;
+  return { ...value, events } as Proof;
 }
 function finishProof(value: unknown): Proof | IntroProof {
   if (object(value) && value.eventLogVersion === 2) {
@@ -163,15 +211,6 @@ function keyOf(value: string | undefined): string {
     });
   return value;
 }
-function retryableTransactionError(cause: unknown): boolean {
-  if (!object(cause)) return false;
-  if (cause.code === 'P2034') return true;
-  if (cause.code !== 'P2010' || !object(cause.meta)) return false;
-  const adapter = cause.meta.driverAdapterError;
-  if (!object(adapter) || !object(adapter.cause)) return false;
-  return ['40001', '40P01'].includes(String(adapter.cause.originalCode));
-}
-
 @Injectable()
 export class PracticeService implements OnModuleInit, OnModuleDestroy {
   private cleanupTimer?: ReturnType<typeof setInterval>;
@@ -183,8 +222,10 @@ export class PracticeService implements OnModuleInit, OnModuleDestroy {
 
   onModuleInit(): void {
     void this.prunePartialSnapshots().catch(() => undefined);
+    void this.pruneAssessmentAttempts().catch(() => undefined);
     this.cleanupTimer = setInterval(() => {
       void this.prunePartialSnapshots().catch(() => undefined);
+      void this.pruneAssessmentAttempts().catch(() => undefined);
     }, 60 * 60_000);
     this.cleanupTimer.unref();
   }
@@ -205,13 +246,28 @@ export class PracticeService implements OnModuleInit, OnModuleDestroy {
     if (
       !object(body) ||
       typeof body.targetId !== 'string' ||
-      !['LESSON', 'SPEED_TIME', 'SPEED_WORDS'].includes(
-        String(body.requestedMode),
-      ) ||
+      ![
+        'LESSON',
+        'SPEED_TIME',
+        'SPEED_WORDS',
+        'TEMPLATE_TEXT',
+        'TEMPLATE_GAME_CONTENT',
+        'ASSESSMENT',
+      ].includes(String(body.requestedMode)) ||
       Object.keys(body).some(
         (key) =>
-          !['targetId', 'requestedMode', 'deviceSupported'].includes(key),
+          ![
+            'targetId',
+            'requestedMode',
+            'deviceSupported',
+            'publicContentVersionId',
+          ].includes(key),
       ) ||
+      (body.publicContentVersionId !== undefined &&
+        (typeof body.publicContentVersionId !== 'string' ||
+          !['TEMPLATE_TEXT', 'TEMPLATE_GAME_CONTENT'].includes(
+            String(body.requestedMode),
+          ))) ||
       (body.deviceSupported !== undefined &&
         typeof body.deviceSupported !== 'boolean')
     )
@@ -220,27 +276,114 @@ export class PracticeService implements OnModuleInit, OnModuleDestroy {
         message: 'Invalid Start request',
       });
     requireUuid(body.targetId);
+    if (typeof body.publicContentVersionId === 'string')
+      requireUuid(body.publicContentVersionId);
     if (body.deviceSupported === false)
       throw error(
         403,
         'UNSUPPORTED_DEVICE',
         'This device cannot start ranked practice',
       );
+    if (
+      body.requestedMode === 'SPEED_TIME' ||
+      body.requestedMode === 'SPEED_WORDS'
+    ) {
+      const { targetId, requestedMode } = body;
+      return this.prisma.$transaction(
+        (tx) => this.startSpeed(tx, targetId, requestedMode, userId),
+        { isolationLevel: 'RepeatableRead' },
+      );
+    }
     const target = await this.prisma.practiceTarget.findUnique({
       where: { id: body.targetId },
-      include: { lesson: { include: { course: true } }, speedConfig: true },
+      include: {
+        lesson: { include: { course: true } },
+        customTemplate: true,
+      },
     });
     if (!target || !target.currentContentVersionId)
       throw new NotFoundException({
         code: 'CONTENT_UNPUBLISHED',
         message: 'Practice target unavailable',
       });
-    if (body.requestedMode !== 'LESSON')
-      return this.startSpeed(
-        target,
-        body.requestedMode as 'SPEED_TIME' | 'SPEED_WORDS',
+    if (body.requestedMode === 'ASSESSMENT') {
+      if (target.kind !== 'ASSESSMENT')
+        throw error(404, 'CONTENT_UNPUBLISHED', 'Assessment unavailable');
+      return this.startAssessment(
+        target.id,
+        target.currentContentVersionId,
         userId,
       );
+    }
+    if (
+      body.requestedMode === 'TEMPLATE_TEXT' ||
+      body.requestedMode === 'TEMPLATE_GAME_CONTENT'
+    ) {
+      if (
+        typeof body.publicContentVersionId === 'string' &&
+        target.customTemplateId
+      ) {
+        const templateId = target.customTemplateId;
+        const selectedVersionId = body.publicContentVersionId;
+        const mode = body.requestedMode;
+        return this.prisma.$transaction(async (tx) => {
+          await tx.$queryRaw`SELECT id FROM custom_templates WHERE id = ${templateId}::uuid FOR UPDATE`;
+          const published = await tx.practiceTarget.findUnique({
+            where: { id: target.id },
+            include: {
+              customTemplate: {
+                include: {
+                  creator: { select: { status: true, deletedAt: true } },
+                },
+              },
+            },
+          });
+          if (
+            !published?.publishedTemplateVersionId ||
+            published.customTemplate?.visibility !== 'PUBLIC' ||
+            published.customTemplate.creator.status === 'DELETED' ||
+            published.customTemplate.creator.deletedAt
+          )
+            throw error(404, 'CONTENT_UNPUBLISHED', 'Template unavailable');
+          if (published.publishedTemplateVersionId !== selectedVersionId)
+            throw error(
+              409,
+              'TEMPLATE_VERSION_CONFLICT',
+              'Published template has changed',
+            );
+          return this.startTemplate(
+            tx,
+            target.id,
+            selectedVersionId,
+            published.customTemplate.type,
+            mode,
+            userId,
+            templateId,
+          );
+        });
+      }
+      if (
+        target.kind !== 'CUSTOM_TEMPLATE' ||
+        !target.customTemplate ||
+        ![
+          'DRAFT_PRIVATE',
+          'PENDING_REVIEW',
+          'REJECTED',
+          'APPROVED_PUBLISHED',
+        ].includes(target.customTemplate.status)
+      )
+        throw error(404, 'CONTENT_UNPUBLISHED', 'Template unavailable');
+      if (target.customTemplate.creatorId !== userId)
+        throw error(403, 'OWNERSHIP_REQUIRED', 'Access denied');
+      return this.startTemplate(
+        this.prisma,
+        target.id,
+        target.currentContentVersionId,
+        target.customTemplate.type,
+        body.requestedMode,
+        userId,
+      );
+    }
     const lesson = target?.lesson;
     if (
       !target ||
@@ -326,23 +469,206 @@ export class PracticeService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
+  async assessment(userId: string) {
+    const target = await this.prisma.practiceTarget.findFirst({
+      where: { kind: 'ASSESSMENT', currentContentVersionId: { not: null } },
+      select: { id: true, currentContentVersionId: true },
+    });
+    if (!target?.currentContentVersionId)
+      throw error(404, 'CONTENT_UNPUBLISHED', 'Assessment unavailable');
+    const profile = await this.prisma.typingAssessment.findFirst({
+      where: {
+        userId,
+        testVersionId: target.currentContentVersionId,
+        scoringVersion: ASSESSMENT_SCORING_VERSION,
+      },
+      select: { latest: true, best: true },
+    });
+    return {
+      targetId: target.id,
+      testVersionId: target.currentContentVersionId,
+      scoringVersion: ASSESSMENT_SCORING_VERSION,
+      latest: profile?.latest ?? null,
+      best: profile?.best ?? null,
+    };
+  }
+
+  private async startAssessment(
+    targetId: string,
+    versionId: string,
+    userId: string,
+  ) {
+    const version = await this.prisma.contentVersion.findFirst({
+      where: {
+        id: versionId,
+        targetId,
+        contentKind: 'TEXT',
+        publishedAt: { not: null },
+      },
+    });
+    if (
+      !version?.contentText ||
+      sha256(version.contentText) !== version.contentHash
+    )
+      throw error(422, 'POLICY_MISMATCH', 'Published assessment is invalid');
+    const pinned: AssessmentSnapshot = {
+      kind: 'ASSESSMENT',
+      text: version.contentText,
+      contentHash: version.contentHash,
+      keyboardLayout: 'US_QWERTY',
+    };
+    const now = new Date();
+    const attempt = await this.prisma.practiceAttempt.create({
+      data: {
+        userId,
+        targetId,
+        contentVersionId: versionId,
+        mode: 'ASSESSMENT',
+        configSnapshot: pinned,
+        scoringVersion: ASSESSMENT_SCORING_VERSION,
+        typingCoreVersion: TYPING_CORE_VERSION,
+        startedAt: now,
+        expiresAt: new Date(now.getTime() + ATTEMPT_TTL_MS),
+      },
+    });
+    return {
+      attemptId: attempt.id,
+      targetId,
+      mode: attempt.mode,
+      status: attempt.status,
+      contentVersionId: version.id,
+      contentHash: `sha256:${version.contentHash}`,
+      content: { kind: pinned.kind, text: pinned.text },
+      configSnapshot: { keyboardLayout: pinned.keyboardLayout },
+      scoringVersion: attempt.scoringVersion,
+      typingCoreVersion: attempt.typingCoreVersion,
+      expiresAt: attempt.expiresAt.toISOString(),
+    };
+  }
+
+  async pruneAssessmentAttempts() {
+    await this.prisma.$transaction(async (tx) => {
+      const expired = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM practice_attempts WHERE mode = 'ASSESSMENT' AND expires_at <= CURRENT_TIMESTAMP
+        FOR UPDATE SKIP LOCKED
+      `;
+      if (!expired.length) return;
+      const ids = expired.map(({ id }) => id);
+      await tx.attemptFinalizationRequest.deleteMany({
+        where: { attemptId: { in: ids } },
+      });
+      await tx.practiceAttempt.deleteMany({ where: { id: { in: ids } } });
+    });
+  }
+
+  private async startTemplate(
+    db: Prisma.TransactionClient,
+    targetId: string,
+    versionId: string,
+    type: 'TEXT' | 'GAME_CONTENT',
+    mode: TemplateSnapshot['mode'],
+    userId: string,
+    publicTemplateId?: string,
+  ) {
+    if (mode !== (type === 'TEXT' ? 'TEMPLATE_TEXT' : 'TEMPLATE_GAME_CONTENT'))
+      throw error(
+        404,
+        'CONTENT_UNPUBLISHED',
+        'Template unavailable for this mode',
+      );
+    const version = await db.contentVersion.findUnique({
+      where: { id_targetId: { id: versionId, targetId } },
+    });
+    if (
+      !version ||
+      version.contentKind !== type ||
+      !version.contentText ||
+      (publicTemplateId && !version.publishedAt) ||
+      sha256(version.contentText) !== version.contentHash
+    )
+      throw error(422, 'POLICY_MISMATCH', 'Template version is invalid');
+    const config = object(version.configJson) ? version.configJson : {};
+    const content = templateContent(
+      type === 'TEXT'
+        ? { text: version.contentText }
+        : {
+            text: version.contentText,
+            mode: config.mode,
+            preset: config.preset,
+          },
+      type,
+    );
+    const policy =
+      'mode' in content
+        ? { speedMode: content.mode, preset: content.preset }
+        : {};
+    let text = content.text;
+    if ('mode' in content && content.mode === 'WORDS') {
+      const lastWord = [...text.matchAll(/[^ ]+/g)][content.preset - 1];
+      text = text.slice(0, lastWord.index + lastWord[0].length);
+    }
+    const pinned: TemplateSnapshot = {
+      kind: 'TEMPLATE',
+      text,
+      contentHash: sha256(text),
+      keyboardLayout: 'US_QWERTY',
+      mode,
+      ...policy,
+    };
+    const now = new Date();
+    const attempt = await db.practiceAttempt.create({
+      data: {
+        userId,
+        targetId,
+        contentVersionId: version.id,
+        mode,
+        configSnapshot: pinned,
+        scoringVersion: 'template-v1',
+        typingCoreVersion: TYPING_CORE_VERSION,
+        status: 'READY',
+        startedAt: now,
+        expiresAt: new Date(now.getTime() + ATTEMPT_TTL_MS),
+      },
+    });
+    if (publicTemplateId)
+      await db.templatePlayEvent.create({
+        data: {
+          attemptId: attempt.id,
+          templateId: publicTemplateId,
+          userId,
+          eventType: 'STARTED',
+        },
+      });
+    return {
+      attemptId: attempt.id,
+      targetId,
+      mode,
+      status: attempt.status,
+      contentVersionId: version.id,
+      contentHash: `sha256:${pinned.contentHash}`,
+      content: { kind: 'TEXT', text },
+      configSnapshot: { keyboardLayout: pinned.keyboardLayout, ...policy },
+      scoringVersion: attempt.scoringVersion,
+      typingCoreVersion: attempt.typingCoreVersion,
+      expiresAt: attempt.expiresAt.toISOString(),
+      ...(publicTemplateId ? { publicTemplateId } : {}),
+    };
+  }
+
   private async startSpeed(
-    target: NonNullable<
-      Awaited<ReturnType<PrismaService['practiceTarget']['findUnique']>>
-    >,
+    tx: Prisma.TransactionClient,
+    targetId: string,
     requestedMode: 'SPEED_TIME' | 'SPEED_WORDS',
     userId: string,
   ) {
-    if (target.kind !== 'SPEED_TEST' || !target.speedConfigId)
-      throw new NotFoundException({
-        code: 'CONTENT_UNPUBLISHED',
-        message: 'Speed configuration unavailable',
-      });
-    const config = await this.prisma.speedTestConfig.findUnique({
-      where: { id: target.speedConfigId! },
+    const target = await tx.practiceTarget.findUnique({
+      where: { id: targetId },
+      include: { speedConfig: true },
     });
+    const config = target?.speedConfig;
     if (
-      target.kind !== 'SPEED_TEST' ||
+      target?.kind !== 'SPEED_TEST' ||
+      !target.currentContentVersionId ||
       !config ||
       config.status !== 'PUBLISHED' ||
       !approvedSpeedConfig(config) ||
@@ -352,8 +678,8 @@ export class PracticeService implements OnModuleInit, OnModuleDestroy {
         code: 'CONTENT_UNPUBLISHED',
         message: 'Speed configuration unavailable',
       });
-    const version = await this.prisma.contentVersion.findFirst({
-      where: { id: target.currentContentVersionId!, targetId: target.id },
+    const version = await tx.contentVersion.findFirst({
+      where: { id: target.currentContentVersionId, targetId: target.id },
     });
     if (
       !version ||
@@ -406,7 +732,7 @@ export class PracticeService implements OnModuleInit, OnModuleDestroy {
       numbersEnabled: config.numbersEnabled,
     };
     const now = new Date();
-    const attempt = await this.prisma.practiceAttempt.create({
+    const attempt = await tx.practiceAttempt.create({
       data: {
         userId,
         targetId: target.id,
@@ -541,7 +867,7 @@ export class PracticeService implements OnModuleInit, OnModuleDestroy {
                 'Attempt snapshot version mismatch',
               );
             let replay = null;
-            if (body && body.eventLogVersion === 1) {
+            if (body && body.eventLogVersion !== 2) {
               try {
                 replay = replayEvents(pinned.text, body.events);
               } catch (cause) {
@@ -566,7 +892,7 @@ export class PracticeService implements OnModuleInit, OnModuleDestroy {
                 where: { id: attemptId },
                 data: { status: 'ABANDONED', endedAt: new Date() },
               });
-              if (replay)
+              if (replay && pinned.kind !== 'ASSESSMENT')
                 await tx.practicePartialSnapshot.create({
                   data: {
                     attemptId,
@@ -582,13 +908,46 @@ export class PracticeService implements OnModuleInit, OnModuleDestroy {
                 attemptId,
                 status: 'ABANDONED',
                 result: null,
-                partial: partial
-                  ? {
-                      cursorPosition: replay!.cursor,
-                      durationMs: partial.durationMs,
-                    }
-                  : null,
+                partial:
+                  partial && pinned.kind !== 'ASSESSMENT'
+                    ? {
+                        cursorPosition: replay!.cursor,
+                        durationMs: partial.durationMs,
+                      }
+                    : null,
               };
+            } else if (pinned.kind === 'ASSESSMENT') {
+              if (
+                attempt.mode !== 'ASSESSMENT' ||
+                attempt.scoringVersion !== ASSESSMENT_SCORING_VERSION
+              )
+                throw error(422, 'POLICY_MISMATCH', 'Assessment mode mismatch');
+              const calculated = replay && metrics(replay);
+              if (
+                !replay ||
+                !calculated?.completed ||
+                calculated.durationMs <= 0 ||
+                replay.paused ||
+                replay.timedOut
+              )
+                throw error(
+                  422,
+                  'INVALID_SCORING_INPUT',
+                  'Complete the assessment passage',
+                );
+              const now = new Date();
+              const recorded = await recordAssessment(
+                tx,
+                attempt.userId,
+                attempt.targetId,
+                attempt.contentVersionId,
+                assessmentSummary(calculated, replay, now),
+              );
+              await tx.practiceAttempt.update({
+                where: { id: attemptId },
+                data: { status: 'COMPLETED', endedAt: now },
+              });
+              data = { attemptId, status: 'COMPLETED', result: null, recorded };
             } else if (pinned.kind === 'INTRO') {
               if (
                 !body ||
@@ -647,7 +1006,7 @@ export class PracticeService implements OnModuleInit, OnModuleDestroy {
                 },
               };
             } else {
-              if (!body || body.eventLogVersion !== 1)
+              if (!body || body.eventLogVersion === 2)
                 throw error(400, 'INVALID_EVENT_LOG', 'Typing proof required');
               if (!replay || replay.paused)
                 throw error(
@@ -681,6 +1040,28 @@ export class PracticeService implements OnModuleInit, OnModuleDestroy {
                     'INVALID_SCORING_INPUT',
                     'WORDS preset not completed',
                   );
+              } else if (
+                pinned.kind === 'TEMPLATE' &&
+                (attempt.scoringVersion !== 'template-v1' ||
+                  pinned.mode !== attempt.mode ||
+                  attempt.target.kind !== 'CUSTOM_TEMPLATE')
+              ) {
+                throw error(422, 'POLICY_MISMATCH', 'Template mode mismatch');
+              } else if (
+                pinned.kind === 'TEMPLATE' &&
+                pinned.speedMode === 'TIME'
+              ) {
+                if (
+                  !replay.timedOut ||
+                  !replay.cursor ||
+                  calculated.durationMs < pinned.preset! * 1000 ||
+                  calculated.durationMs > pinned.preset! * 1000 + 2000
+                )
+                  throw error(
+                    422,
+                    'INVALID_SCORING_INPUT',
+                    'TIME preset not completed',
+                  );
               } else if (!calculated.completed || replay.timedOut) {
                 throw error(
                   422,
@@ -688,11 +1069,14 @@ export class PracticeService implements OnModuleInit, OnModuleDestroy {
                   'Text is incomplete or incorrect',
                 );
               }
-              const lessonScore = isSpeed
-                ? { score: null, stars: null, passed: null }
-                : scoreLesson(calculated, pinned, attempt.scoringVersion);
+              const lessonScore =
+                pinned.kind === 'TEXT'
+                  ? scoreLesson(calculated, pinned, attempt.scoringVersion)
+                  : { score: null, stars: null, passed: null };
               const eligible =
-                calculated.durationMs > 0 && !calculated.hadPause;
+                pinned.kind !== 'TEMPLATE' &&
+                calculated.durationMs > 0 &&
+                !calculated.hadPause;
               const comparisonGroup = isSpeed
                 ? [
                     pinned.mode,
@@ -703,6 +1087,19 @@ export class PracticeService implements OnModuleInit, OnModuleDestroy {
                   ].join(':')
                 : null;
               const now = new Date();
+              const fishEarned =
+                attempt.mode === 'LESSON' &&
+                pinned.kind === 'TEXT' &&
+                lessonScore.passed &&
+                calculated.durationMs > 0 &&
+                attempt.target.lessonId
+                  ? await recordLessonFish(
+                      tx,
+                      principal.userId,
+                      attempt.target.lessonId,
+                      attemptId,
+                    )
+                  : 0;
               await tx.practiceAttempt.update({
                 where: { id: attemptId },
                 data: { status: 'COMPLETED', endedAt: now },
@@ -723,12 +1120,29 @@ export class PracticeService implements OnModuleInit, OnModuleDestroy {
                   eligibleForRanking: eligible,
                   metricJson: {
                     hadPause: calculated.hadPause,
+                    ...(fishEarned ? { fishEarned } : {}),
                     ...(comparisonGroup ? { comparisonGroup } : {}),
                   },
                   scoringVersion: attempt.scoringVersion,
                 },
               });
-              if (!isSpeed) {
+              if (pinned.kind === 'TEMPLATE') {
+                const started = await tx.templatePlayEvent.findUnique({
+                  where: {
+                    attemptId_eventType: { attemptId, eventType: 'STARTED' },
+                  },
+                });
+                if (started && calculated.durationMs > 0)
+                  await tx.templatePlayEvent.create({
+                    data: {
+                      attemptId,
+                      eventType: 'COMPLETED',
+                      templateId: started.templateId,
+                      userId: started.userId,
+                    },
+                  });
+              }
+              if (pinned.kind === 'TEXT') {
                 const lessonId = attempt.target.lessonId;
                 if (!lessonId)
                   throw error(422, 'POLICY_MISMATCH', 'Lesson target missing');
@@ -773,12 +1187,14 @@ export class PracticeService implements OnModuleInit, OnModuleDestroy {
                   eligibleForRanking: eligible,
                   effectiveWpm: calculated.effectiveWpm,
                   firstTryAccuracy: calculated.firstTryAccuracy,
+                  scoredCorrectCount: calculated.scoredCorrectCount,
                   accuracyFinal: calculated.accuracyFinal,
                   score: lessonScore.score,
                   stars: lessonScore.stars,
                   passed: lessonScore.passed,
                   durationMs: calculated.durationMs,
                   scoringVersion: attempt.scoringVersion,
+                  ...(fishEarned ? { fishEarned } : {}),
                   ...(comparisonGroup ? { comparisonGroup } : {}),
                 },
               };
@@ -813,24 +1229,45 @@ export class PracticeService implements OnModuleInit, OnModuleDestroy {
     requireUuid(attemptId);
     const attempt = await this.prisma.practiceAttempt.findUnique({
       where: { id: attemptId },
-      include: { result: true, partialSnapshot: true },
+      include: {
+        result: true,
+        partialSnapshot: true,
+        templatePlayEvents: {
+          where: { eventType: 'STARTED' },
+          select: { templateId: true },
+        },
+      },
     });
     if (!attempt)
       throw new NotFoundException({
         code: 'NOT_FOUND',
         message: 'Attempt not found',
       });
-    if (attempt.userId !== principal.userId && principal.role !== 'ADMIN')
+    if (
+      attempt.userId !== principal.userId &&
+      (principal.role !== 'ADMIN' ||
+        attempt.mode === 'TEMPLATE_TEXT' ||
+        attempt.mode === 'TEMPLATE_GAME_CONTENT' ||
+        attempt.mode === 'ASSESSMENT')
+    )
       throw error(403, 'OWNERSHIP_REQUIRED', 'Access denied');
     const expired =
       ['READY', 'RUNNING', 'PAUSED'].includes(attempt.status) &&
       attempt.expiresAt <= new Date();
+    const metric = attempt.result?.metricJson;
+    const fishEarned =
+      attempt.userId === principal.userId &&
+      object(metric) &&
+      typeof metric.fishEarned === 'number'
+        ? metric.fishEarned
+        : 0;
     return {
       attemptId: attempt.id,
       targetId: attempt.targetId,
       mode: attempt.mode,
       status: expired ? 'EXPIRED' : attempt.status,
       contentVersionId: attempt.contentVersionId,
+      publicTemplateId: attempt.templatePlayEvents[0]?.templateId ?? null,
       expiresAt: attempt.expiresAt.toISOString(),
       result: attempt.result
         ? {
@@ -839,11 +1276,13 @@ export class PracticeService implements OnModuleInit, OnModuleDestroy {
             effectiveWpm: attempt.result.effectiveWpm?.toNumber() ?? null,
             firstTryAccuracy:
               attempt.result.firstTryAccuracy?.toNumber() ?? null,
+            scoredCorrectCount: attempt.result.scoredCorrectCount,
             score: attempt.result.score,
             stars: attempt.result.stars,
             passed: attempt.result.passed,
             durationMs: Number(attempt.result.durationMs ?? 0),
             scoringVersion: attempt.result.scoringVersion,
+            ...(fishEarned ? { fishEarned } : {}),
           }
         : null,
       partial:

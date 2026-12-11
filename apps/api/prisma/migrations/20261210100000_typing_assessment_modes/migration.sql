@@ -1,0 +1,2 @@
+ALTER TYPE "target_kind" ADD VALUE 'ASSESSMENT';
+ALTER TYPE "attempt_mode" ADD VALUE 'ASSESSMENT';

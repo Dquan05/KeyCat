@@ -7,5 +7,6 @@ import { SpeedService } from './speed.service';
   imports: [AuthModule],
   controllers: [SpeedController],
   providers: [SpeedService],
+  exports: [SpeedService],
 })
 export class SpeedModule {}

@@ -2,7 +2,12 @@ import { createHash } from 'node:crypto';
 import { PrismaClient } from '../generated/prisma/client';
 
 // Original KeyCat keyboard drills, released under CC0-1.0 by product approval D-04.
-type LessonSeed = { slug: string; title: string; text: string };
+type LessonSeed = {
+  slug: string;
+  title: string;
+  text: string;
+  lessonType?: 'REVIEW';
+};
 type SectionSeed = { title: string; lessons: LessonSeed[] };
 
 const sections: SectionSeed[] = [
@@ -51,12 +56,35 @@ const sections: SectionSeed[] = [
       },
     ],
   },
+  {
+    title: 'Mixed Rows',
+    lessons: [
+      {
+        slug: 'mixed-rows-letters',
+        title: 'Mixed Rows: Letters',
+        text: 'jkl asd qwe uiop zxc vbn fdsa rewq nmv jkl',
+        lessonType: 'REVIEW',
+      },
+      {
+        slug: 'mixed-rows-shift',
+        title: 'Mixed Rows: Shift',
+        text: 'Fj Dk Sl Aq Ju Wm Zp Cv Fj Dk Sl Aq',
+        lessonType: 'REVIEW',
+      },
+      {
+        slug: 'mixed-rows-punctuation',
+        title: 'Mixed Rows: Punctuation',
+        text: 'qwe, asd; zxc. jkl / uiop? vbn! wer, fgh; mkl.',
+        lessonType: 'REVIEW',
+      },
+    ],
+  },
 ];
 
 export function validateSeed(): void {
   const allLessons = sections.flatMap((section) => section.lessons);
-  if (sections.length !== 3 || allLessons.length !== 6)
-    throw new Error('Seed must contain exactly six lessons');
+  if (sections.length !== 4 || allLessons.length !== 9)
+    throw new Error('Seed must contain four sections and nine lessons');
   if (
     new Set(allLessons.map((lesson) => lesson.slug)).size !== allLessons.length
   )
@@ -114,7 +142,7 @@ export async function seedLessons(prisma: PrismaClient): Promise<void> {
             courseOrdinal: ordinal,
             slug: lessonInput.slug,
             title: lessonInput.title,
-            lessonType: 'KEY_DRILL',
+            lessonType: lessonInput.lessonType ?? 'KEY_DRILL',
             goalWpm: 20,
             minAccuracy: 90,
             minPassWpm: 16,
