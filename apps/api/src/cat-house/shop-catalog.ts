@@ -302,6 +302,11 @@ export function validateShopConfig(
   // THEME
   const mode = input.mode === 'dark' ? 'dark' : 'light';
   const dark = mode === 'dark';
+  const backgroundImageUrl = cleanUrl(
+    input.backgroundImageUrl,
+    'backgroundImageUrl',
+    true,
+  );
   return {
     mode,
     background: cleanColor(
@@ -318,5 +323,6 @@ export function validateShopConfig(
     text: cleanColor(input.text, dark ? '#e2e8f0' : '#334155', 'text'),
     accent: cleanColor(input.accent, dark ? '#3b82f6' : '#2563eb', 'accent'),
     accentWarm: cleanColor(input.accentWarm, '#dc6b51', 'accentWarm'),
+    ...(backgroundImageUrl ? { backgroundImageUrl } : {}),
   };
 }

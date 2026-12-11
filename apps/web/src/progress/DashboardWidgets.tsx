@@ -255,40 +255,40 @@ export function QuickWarmupCard() {
           <path
             d="M48 27 L44 9 L60 19 Z"
             fill="#F8FAFC"
-            stroke="#0F2742"
+            stroke="#252E3F"
             strokeWidth="2"
             strokeLinejoin="round"
           />
           <path
             d="M96 27 L100 9 L84 19 Z"
             fill="#F8FAFC"
-            stroke="#0F2742"
+            stroke="#252E3F"
             strokeWidth="2"
             strokeLinejoin="round"
           />
           <path
             d="M44 62 C44 29, 54 17, 72 17 C90 17, 100 29, 100 62 Z"
             fill="#FFFFFF"
-            stroke="#0F2742"
+            stroke="#252E3F"
             strokeWidth="2"
           />
-          <circle cx="62" cy="36" r="2.3" fill="#0F2742" />
-          <circle cx="82" cy="36" r="2.3" fill="#0F2742" />
-          <ellipse cx="55" cy="40" rx="3.5" ry="1.8" fill="#DC6B51" fillOpacity="0.45" />
-          <ellipse cx="89" cy="40" rx="3.5" ry="1.8" fill="#DC6B51" fillOpacity="0.45" />
+          <circle cx="62" cy="36" r="2.3" fill="#252E3F" />
+          <circle cx="82" cy="36" r="2.3" fill="#252E3F" />
+          <ellipse cx="55" cy="40" rx="3.5" ry="1.8" fill="#D97335" fillOpacity="0.45" />
+          <ellipse cx="89" cy="40" rx="3.5" ry="1.8" fill="#D97335" fillOpacity="0.45" />
           <path
             d="M68 40 Q72 44 76 40"
-            stroke="#0F2742"
+            stroke="#252E3F"
             strokeWidth="1.8"
             strokeLinecap="round"
             fill="none"
           />
           <g className={`kc-bongo-paw${paw === 'left' ? ' is-down' : ''}`}>
-            <ellipse cx="46" cy="51" rx="9" ry="7" fill="#FFFFFF" stroke="#0F2742" strokeWidth="2" />
+            <ellipse cx="46" cy="51" rx="9" ry="7" fill="#FFFFFF" stroke="#252E3F" strokeWidth="2" />
             <circle cx="46" cy="52" r="2.2" fill="#FCA5A5" />
           </g>
           <g className={`kc-bongo-paw${paw === 'right' ? ' is-down' : ''}`}>
-            <ellipse cx="98" cy="51" rx="9" ry="7" fill="#FFFFFF" stroke="#0F2742" strokeWidth="2" />
+            <ellipse cx="98" cy="51" rx="9" ry="7" fill="#FFFFFF" stroke="#252E3F" strokeWidth="2" />
             <circle cx="98" cy="52" r="2.2" fill="#FCA5A5" />
           </g>
         </svg>

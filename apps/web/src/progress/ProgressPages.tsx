@@ -167,7 +167,7 @@ function ProgressChart({ days }: { days: DayStats[] }) {
       ? `${linePath} L ${coords[coords.length - 1].x.toFixed(1)} ${padT + innerH} L ${coords[0].x.toFixed(1)} ${padT + innerH} Z`
       : '';
   const hovered = activeIdx !== null ? coords[activeIdx] : null;
-  const strokeColor = accuracy ? '#DC6B51' : '#2563EB';
+  const strokeColor = accuracy ? '#D97335' : '#F18F4C';
 
   return (
     <Card
@@ -674,7 +674,7 @@ export function DashboardPage({ theme }: { theme: 'light' | 'dark' }) {
                         cy="26"
                         r="21"
                         fill="none"
-                        stroke="#2563EB"
+                        stroke="#F18F4C"
                         strokeWidth="4.5"
                         strokeLinecap="round"
                         strokeDasharray={ringCircumference}

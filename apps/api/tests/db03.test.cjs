@@ -14,11 +14,14 @@ const isolated = (() => {
   );
 })();
 
+test('lesson seed content passes typing validation', () => {
+  validateSeed();
+});
+
 test(
   'DB-03 seed is valid, idempotent and publishes the last lesson without prerequisites',
   { skip: !isolated && 'Set TEST_DATABASE_URL to an isolated local DB' },
   async () => {
-    validateSeed();
     const prisma = new PrismaClient({
       adapter: new PrismaPg({ connectionString: testUrl }),
     });
@@ -71,6 +74,57 @@ test(
           [9, 'mixed-rows-punctuation'],
         ],
       );
+
+      const literature = await prisma.course.findUniqueOrThrow({
+        where: { slug: 'keycat-vietnamese-literature-v1' },
+        include: {
+          sections: {
+            orderBy: { orderIndex: 'asc' },
+            include: { lessons: { orderBy: { courseOrdinal: 'asc' } } },
+          },
+        },
+      });
+      const works = [
+        [
+          'trao-duyen',
+          'Trao duyên (trích Truyện Kiều)',
+          'Nguyễn Du',
+          'Public domain',
+          2,
+        ],
+        ['voi-vang', 'Vội vàng', 'Xuân Diệu', 'All rights reserved', 3],
+        ['song', 'Sóng', 'Xuân Quỳnh', 'All rights reserved', 3],
+        ['vo-nhat', 'Vợ nhặt', 'Kim Lân', 'All rights reserved', 3],
+      ];
+      assert.equal(literature.title, 'Luyện văn học tiếng Việt');
+      assert.equal(literature.status, 'PUBLISHED');
+      assert.equal(literature.sections.length, works.length);
+      let ordinal = 0;
+      for (const [sectionIndex, section] of literature.sections.entries()) {
+        const [slug, sourceName, attribution, license, count] =
+          works[sectionIndex];
+        assert.equal(section.title, `${sourceName} - ${attribution}`);
+        assert.equal(section.orderIndex, sectionIndex + 1);
+        assert.equal(section.lessons.length, count);
+        for (const [index, lesson] of section.lessons.entries()) {
+          ordinal += 1;
+          assert.equal(lesson.slug, `vi-${slug}-${index + 1}`);
+          assert.equal(lesson.courseOrdinal, ordinal);
+          assert.equal(lesson.lessonType, 'PRACTICE');
+          assert.equal(lesson.status, 'PUBLISHED');
+          const target = await prisma.practiceTarget.findUniqueOrThrow({
+            where: { lessonId: lesson.id },
+          });
+          const version = await prisma.contentVersion.findUniqueOrThrow({
+            where: { id: target.currentContentVersionId },
+          });
+          assert.equal(version.sourceName, sourceName);
+          assert.equal(version.attribution, attribution);
+          assert.equal(version.license, license);
+          assert.match(version.sourceUrl, /^https:\/\//);
+          assert.ok(version.contentText.length >= 20);
+        }
+      }
     } finally {
       await prisma.$disconnect();
     }

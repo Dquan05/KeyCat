@@ -70,6 +70,46 @@ async function mockApi(
   });
 }
 
+test('admin login rejects invalid credentials and returns to the requested admin page', async ({
+  page,
+}) => {
+  await mockApi(page, 'ADMIN');
+  await page.route('**/api/v1/auth/refresh', (route) =>
+    route.fulfill({ status: 401, json: { error: { code: 'AUTH_INVALID' } } }),
+  );
+  await page.route('**/api/v1/auth/admin/login', (route) => {
+    const { identifier } = route.request().postDataJSON();
+    return identifier === account.username
+      ? route.fulfill({ json: { data: { accessToken: 'access', user: account } } })
+      : route.fulfill({ status: 401, json: { error: { code: 'AUTH_INVALID' } } });
+  });
+  await page.goto('/admin/courses?status=draft#list');
+  await expect(page).toHaveURL(/\/admin\/login$/);
+  await expect(
+    page.getByRole('heading', { name: 'Đăng nhập quản trị' }),
+  ).toBeVisible();
+  await expect(page.locator('a[href="/register"]')).toHaveCount(0);
+  await expect(page.locator('a[href="/api/v1/auth/google"]')).toHaveCount(0);
+  const submit = page.getByRole('button', { name: 'Vào khu quản trị' });
+  await page.locator('#login-email').fill('member');
+  await page.locator('#login-password').fill('test-password');
+  await submit.click();
+  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(page).toHaveURL(/\/admin\/login$/);
+  await page.locator('#login-email').fill(account.username);
+  await submit.click();
+  await expect(page).toHaveURL(/\/admin\/courses\?status=draft#list$/);
+  await expect(page.locator('[data-shell="admin"]')).toBeVisible();
+});
+
+test('a signed-in admin opening the admin login goes to the console', async ({
+  page,
+}) => {
+  await mockApi(page, 'ADMIN');
+  await page.goto('/admin/login');
+  await expect(page).toHaveURL(/\/admin$/);
+});
+
 test('admin can open console and create a course from API', async ({
   page,
 }) => {

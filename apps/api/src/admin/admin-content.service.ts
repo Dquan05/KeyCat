@@ -169,10 +169,24 @@ export class AdminContentService {
   }
   async patchCourse(id: string, body: unknown, actor: Actor) {
     uuid(id);
-    const data = record(body, ['title', 'description', 'status']);
+    const data = record(body, [
+      'slug',
+      'title',
+      'locale',
+      'description',
+      'status',
+    ]);
     if (!Object.keys(data).length) invalid('No changes');
     const change: Prisma.CourseUpdateInput = {};
+    let nextSlug: string | undefined;
+    if ('slug' in data) {
+      nextSlug = string(data.slug, 'slug', 160);
+      if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(nextSlug)) invalid('Invalid slug');
+      change.slug = nextSlug;
+    }
     if ('title' in data) change.title = string(data.title, 'title');
+    if ('locale' in data)
+      change.locale = choice(data.locale, 'locale', ['en', 'vi'] as const);
     if ('description' in data)
       change.description =
         data.description === null
@@ -187,6 +201,12 @@ export class AdminContentService {
     return this.db.$transaction(async (tx) => {
       const before = await tx.course.findUnique({ where: { id } });
       if (!before) return notFound();
+      if (
+        nextSlug &&
+        nextSlug !== before.slug &&
+        (await tx.course.findUnique({ where: { slug: nextSlug } }))
+      )
+        conflict('Course slug exists');
       if (
         change.status === 'PUBLISHED' &&
         !(await tx.lesson.count({
@@ -349,6 +369,7 @@ export class AdminContentService {
       'title',
       'sectionId',
       'courseOrdinal',
+      'lessonType',
       'contentText',
       'goalWpm',
       'minAccuracy',
@@ -364,9 +385,22 @@ export class AdminContentService {
       'courseOrdinal' in data
         ? integer(data.courseOrdinal, 'courseOrdinal', 1, 100000)
         : undefined;
+    const lessonType =
+      'lessonType' in data
+        ? choice(data.lessonType, 'lessonType', [
+            'INTRO',
+            'KEY_DRILL',
+            'REVIEW',
+            'PRACTICE',
+          ] as const)
+        : undefined;
     const status =
       'status' in data
-        ? choice(data.status, 'status', ['ARCHIVED'] as const)
+        ? choice(data.status, 'status', [
+            'DRAFT',
+            'PUBLISHED',
+            'ARCHIVED',
+          ] as const)
         : undefined;
     return this.db.$transaction(async (tx) => {
       const before = await tx.lesson.findUnique({
@@ -474,6 +508,7 @@ export class AdminContentService {
           ...(title ? { title } : {}),
           ...(sectionId ? { sectionId } : {}),
           ...(courseOrdinal ? { courseOrdinal } : {}),
+          ...(lessonType ? { lessonType } : {}),
           ...(status ? { status } : {}),
         },
       });

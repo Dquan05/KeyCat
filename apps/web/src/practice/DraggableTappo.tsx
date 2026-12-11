@@ -211,13 +211,13 @@ export function DraggableTappo({
 
             {mood === 'normal' && (
               <g>
-                <circle cx="66" cy="54" r="3.6" fill="#0F2742" />
+                <circle cx="66" cy="54" r="3.6" fill="#252E3F" />
                 <circle cx="67.2" cy="52.6" r="1.2" fill="#FFFFFF" />
-                <circle cx="98" cy="54" r="3.6" fill="#0F2742" />
+                <circle cx="98" cy="54" r="3.6" fill="#252E3F" />
                 <circle cx="99.2" cy="52.6" r="1.2" fill="#FFFFFF" />
                 <path
                   d="M77 61 Q82 65 87 61"
-                  stroke="#DC6B51"
+                  stroke="#D97335"
                   strokeWidth="2.2"
                   strokeLinecap="round"
                 />
@@ -228,19 +228,19 @@ export function DraggableTappo({
               <g>
                 <path
                   d="M61 54 Q66 47 71 54"
-                  stroke="#0F2742"
+                  stroke="#252E3F"
                   strokeWidth="2.8"
                   strokeLinecap="round"
                 />
                 <path
                   d="M93 54 Q98 47 103 54"
-                  stroke="#0F2742"
+                  stroke="#252E3F"
                   strokeWidth="2.8"
                   strokeLinecap="round"
                 />
-                <path d="M76 60 Q82 68 88 60 Z" fill="#DC6B51" />
+                <path d="M76 60 Q82 68 88 60 Z" fill="#D97335" />
                 <circle cx="40" cy="24" r="2.4" fill="#F59E0B" />
-                <circle cx="126" cy="22" r="2.6" fill="#3B82F6" />
+                <circle cx="126" cy="22" r="2.6" fill="#F59C5E" />
               </g>
             )}
 
@@ -251,20 +251,20 @@ export function DraggableTappo({
                   cy="54"
                   r="4.5"
                   fill="#FFFFFF"
-                  stroke="#0F2742"
+                  stroke="#252E3F"
                   strokeWidth="2"
                 />
-                <circle cx="66" cy="54" r="1.6" fill="#0F2742" />
+                <circle cx="66" cy="54" r="1.6" fill="#252E3F" />
                 <circle
                   cx="98"
                   cy="54"
                   r="4.5"
                   fill="#FFFFFF"
-                  stroke="#0F2742"
+                  stroke="#252E3F"
                   strokeWidth="2"
                 />
-                <circle cx="98" cy="54" r="1.6" fill="#0F2742" />
-                <circle cx="82" cy="63" r="2.8" fill="#DC6B51" />
+                <circle cx="98" cy="54" r="1.6" fill="#252E3F" />
+                <circle cx="82" cy="63" r="2.8" fill="#D97335" />
                 <path
                   d="M115 44 Q119 49 115 53 Q111 49 115 44 Z"
                   fill="#38BDF8"
@@ -297,7 +297,7 @@ export function DraggableTappo({
             stroke="#64748B"
             strokeWidth="1.4"
           />
-          <rect x="134.5" y="88" width="3" height="4" rx="1.5" fill="#3B82F6" />
+          <rect x="134.5" y="88" width="3" height="4" rx="1.5" fill="#F59C5E" />
 
           {/* Left Paw */}
           <g className="kc-bongo-l-up">
@@ -359,7 +359,7 @@ export function DraggableTappo({
           <g className="kc-bongo-spark kc-bongo-spark-l">
             <path
               d="M38 86 L31 82 M42 82 L39 75 M62 84 L67 78"
-              stroke="#3B82F6"
+              stroke="#F59C5E"
               strokeWidth="2"
               strokeLinecap="round"
             />

@@ -16,26 +16,28 @@
 :root,
 .landing-theme[data-theme='light'] {
   color-scheme: light;
-  --background: #f8fafc;
+  --background: #f2f4f8;
   --surface: #ffffff;
-  --surface-muted: #f1f5f9;
-  --text: #334155;
-  --text-strong: #0f2742;
-  --muted: #64748b;
-  --border: #e2e8f0;
-  --accent: #2563eb;
-  --primary: #0f2742;
+  --surface-muted: #e7ebf2;
+  --text: #334055;
+  --text-strong: #252e3f;
+  --muted: #5f6e86;
+  --border: #cfd7e3;
+  --accent: #d97335;
+  --accent-text: #c25a19;
+  --primary: #252e3f;
   --primary-text: #ffffff;
-  --ring: #3b82f6;
-  --accent-warm: #dc6b51;
+  --ring: #f18f4c;
+  --accent-warm: #f18f4c;
   --positive-bg: #ecfdf5;
   --positive-text: #0f766e;
   --positive-border: #a7f3d0;
   --error-bg: #fff1ee;
   --error-text: #dc2626;
   --error-border: #f5b9ac;
-  --shadow: 0 8px 30px -6px rgba(15, 39, 66, 0.06), 0 2px 8px -2px rgba(15, 39, 66, 0.04);
-  --radius: 1rem;
+  --shadow: 0 8px 26px -8px rgba(37, 46, 63, 0.08), 0 2px 6px -2px rgba(37, 46, 63, 0.05);
+  --radius: 0.75rem;
+  --radius-control: 0.625rem;
   --content-width: 78rem;
   font-family:
     'Plus Jakarta Sans Variable', 'Plus Jakarta Sans', system-ui, sans-serif;
@@ -44,25 +46,26 @@
 }
 [data-theme='dark'] {
   color-scheme: dark;
-  --background: #0b1220;
-  --surface: #172638;
-  --surface-muted: #1e3148;
+  --background: #1b2230;
+  --surface: #252e3f;
+  --surface-muted: #2e394e;
   --text: #e2e8f0;
-  --text-strong: #f8fafc;
-  --muted: #94a3b8;
-  --border: #253952;
-  --accent: #3b82f6;
-  --primary: #2563eb;
-  --primary-text: #ffffff;
-  --ring: #60a5fa;
-  --accent-warm: #dc6b51;
+  --text-strong: #ffffff;
+  --muted: #98a6bd;
+  --border: #3a4761;
+  --accent: #f18f4c;
+  --accent-text: #f18f4c;
+  --primary: #f18f4c;
+  --primary-text: #1b2230;
+  --ring: #f18f4c;
+  --accent-warm: #d97335;
   --positive-bg: #122e27;
   --positive-text: #34d399;
   --positive-border: #315d4d;
   --error-bg: #3b2025;
   --error-text: #fca5a5;
   --error-border: #7f3d44;
-  --shadow: 0 14px 36px -8px rgba(0, 0, 0, 0.45);
+  --shadow: 0 14px 36px -8px rgba(10, 14, 22, 0.5);
 }
 *,
 *::before,
@@ -78,18 +81,42 @@ body {
     color 160ms ease;
 }
 a {
-  color: var(--accent);
+  color: var(--accent-text, var(--accent));
   text-underline-offset: 0.18em;
 }
 :where(a, button, input, select, textarea, summary):focus-visible {
-  outline: 3px solid var(--ring);
-  outline-offset: 3px;
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
 }
 button,
 input,
 select,
 textarea {
   font: inherit;
+}
+input:not([type='checkbox']):not([type='radio']):not([type='color']):not([type='range']):not([type='file']),
+select,
+textarea {
+  border-radius: var(--radius-control, 0.625rem);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  transition:
+    border-color 150ms ease,
+    box-shadow 150ms ease,
+    background-color 150ms ease;
+}
+input:not([type='checkbox']):not([type='radio']):not([type='color']):not([type='range']):not([type='file']):hover,
+select:hover,
+textarea:hover {
+  border-color: color-mix(in srgb, #f18f4c 55%, var(--border));
+}
+input:not([type='checkbox']):not([type='radio']):not([type='color']):not([type='range']):not([type='file']):focus,
+select:focus,
+textarea:focus {
+  outline: none;
+  border-color: #f18f4c;
+  box-shadow: 0 0 0 3px rgba(241, 143, 76, 0.24);
 }
 button {
   cursor: pointer;
@@ -627,6 +654,9 @@ form button:not(.ui-button) {
 .workspace-shell[data-collapsed='true'] .workspace-sidebar .shell-mark {
   display: block;
 }
+.workspace-shell[data-collapsed='true'] .workspace-sidebar .kc-brand-icon {
+  display: inline-flex;
+}
 .workspace-shell[data-collapsed='true'] .workspace-brand {
   justify-content: center;
   padding: 0;
@@ -741,7 +771,7 @@ form button:not(.ui-button) {
   margin: 0 auto;
 }
 .landing-hero {
-  background: #0b1425;
+  background: #1b2230;
   color: #f6f8ff;
   position: relative;
   display: grid;
@@ -758,10 +788,10 @@ form button:not(.ui-button) {
   inset: 0;
   background: linear-gradient(
     90deg,
-    #0b1425 0%,
-    #0b1425 34%,
-    #0b1425e5 43%,
-    #0b142522 71%,
+    #1b2230 0%,
+    #1b2230 34%,
+    #1b2230e5 43%,
+    #1b223022 71%,
     transparent 90%
   );
 }
@@ -1188,7 +1218,7 @@ form button:not(.ui-button) {
   box-shadow:
     inset 0 1px 0 var(--key-top),
     0 5px 0 var(--border),
-    0 12px 24px #0b122026;
+    0 12px 24px #1b223026;
 }
 .practice-keyboard__row {
   display: flex;
@@ -2237,7 +2267,7 @@ button:disabled {
   .landing-hero::before {
     inset: auto 0 0;
     height: min(47%, 19rem);
-    background: linear-gradient(#0b1425, #0b142500 29%);
+    background: linear-gradient(#1b2230, #1b223000 29%);
   }
   .landing-hero__art {
     position: static;

@@ -16,6 +16,61 @@ const isolated = (() => {
   );
 })();
 
+test('admin sign-in issues a session only if the account is still an admin', async (t) => {
+  const previousSecret = process.env.AUTH_JWT_SECRET;
+  process.env.AUTH_JWT_SECRET = 'test signing key for the admin login flow';
+  t.after(() => {
+    if (previousSecret === undefined) delete process.env.AUTH_JWT_SECRET;
+    else process.env.AUTH_JWT_SECRET = previousSecret;
+  });
+  const password = 'admin sign-in test password';
+  const member = {
+    id: randomUUID(),
+    email: 'member@example.test',
+    username: 'member',
+    role: 'MEMBER',
+    status: 'ACTIVE',
+    passwordHash: await argon2.hash(password),
+  };
+  const admin = { ...member, role: 'ADMIN' };
+  let initialAccount = member;
+  let lockedAccount = member;
+  const create = t.mock.fn(async () => ({ id: randomUUID() }));
+  const prisma = {
+    authRateLimit: { deleteMany: async () => ({ count: 0 }) },
+    $queryRaw: async () => [{ count: 1 }],
+    user: { findUnique: async () => initialAccount },
+    $transaction: async (run) =>
+      run({
+        $queryRaw: async () => [],
+        user: { findUnique: async () => lockedAccount },
+        refreshSession: { create },
+      }),
+  };
+  const cookie = t.mock.fn();
+  const controller = new AuthController(new AuthService(prisma, {}));
+  const signIn = () =>
+    controller.loginAdmin(
+      { identifier: member.email, password },
+      { headers: {}, ip: '127.0.0.1' },
+      { cookie },
+    );
+  const unauthorized = (error) => error.getStatus() === 401;
+
+  await assert.rejects(signIn, unauthorized);
+  initialAccount = admin;
+  await assert.rejects(signIn, unauthorized);
+  assert.equal(create.mock.callCount(), 0);
+  assert.equal(cookie.mock.callCount(), 0);
+
+  lockedAccount = admin;
+  const result = await signIn();
+  assert.equal(result.data.user.role, 'ADMIN');
+  assert.ok(result.data.accessToken);
+  assert.equal(create.mock.callCount(), 1);
+  assert.equal(cookie.mock.callCount(), 1);
+});
+
 test(
   'AUTH-01..04 register, verify, rotate, reset, guards and safe mail failure',
   { skip: !isolated && 'Set TEST_DATABASE_URL to an isolated local DB' },

@@ -144,11 +144,11 @@ function HeroInteractiveCat({
           className="kc-hero-cat-svg"
           aria-hidden="true"
         >
-          <ellipse cx="180" cy="248" rx="125" ry="26" fill="#2563EB" opacity="0.22" />
+          <ellipse cx="180" cy="248" rx="125" ry="26" fill="#F18F4C" opacity="0.22" />
           <path
             className="kc-cat-tail"
             d="M242 200 C286 196, 304 156, 286 132 C275 117, 256 125, 260 139"
-            stroke="#DC6B51"
+            stroke="#D97335"
             strokeWidth="14"
             strokeLinecap="round"
             fill="none"
@@ -161,54 +161,54 @@ function HeroInteractiveCat({
           <line x1="166" y1="158" x2="166" y2="186" stroke="#F8FAFC" strokeWidth="3" strokeLinecap="round" />
           <line x1="194" y1="158" x2="194" y2="186" stroke="#F8FAFC" strokeWidth="3" strokeLinecap="round" />
           <ellipse cx="180" cy="112" rx="64" ry="54" fill="#F8FAFC" />
-          <path d="M126 88 C134 62, 162 56, 178 60 C172 78, 152 96, 126 88 Z" fill="#DC6B51" />
+          <path d="M126 88 C134 62, 162 56, 178 60 C172 78, 152 96, 126 88 Z" fill="#D97335" />
           <path d="M234 92 C226 68, 206 60, 194 62 C202 78, 214 92, 234 92 Z" fill="#334155" />
-          <polygon points="124,84 118,40 154,64" fill="#DC6B51" stroke="#F8FAFC" strokeWidth="4" strokeLinejoin="round" />
+          <polygon points="124,84 118,40 154,64" fill="#D97335" stroke="#F8FAFC" strokeWidth="4" strokeLinejoin="round" />
           <polygon points="130,76 127,51 146,66" fill="#FDE2D8" />
           <polygon points="236,84 242,40 206,64" fill="#334155" stroke="#F8FAFC" strokeWidth="4" strokeLinejoin="round" />
           <polygon points="230,76 233,51 214,66" fill="#FDE2D8" />
-          <path d="M116 112 C116 64, 244 64, 244 112" stroke="#2563EB" strokeWidth="6" strokeLinecap="round" fill="none" />
-          <rect x="108" y="98" width="14" height="32" rx="7" fill="#2563EB" />
-          <rect x="238" y="98" width="14" height="32" rx="7" fill="#2563EB" />
+          <path d="M116 112 C116 64, 244 64, 244 112" stroke="#F18F4C" strokeWidth="6" strokeLinecap="round" fill="none" />
+          <rect x="108" y="98" width="14" height="32" rx="7" fill="#F18F4C" />
+          <rect x="238" y="98" width="14" height="32" rx="7" fill="#F18F4C" />
           <circle cx="156" cy="114" r="7" fill="#0F172A" />
           <circle cx="158.5" cy="111.5" r="2.3" fill="#FFFFFF" />
           <circle cx="204" cy="114" r="7" fill="#0F172A" />
           <circle cx="206.5" cy="111.5" r="2.3" fill="#FFFFFF" />
-          <ellipse cx="141" cy="126" rx="8" ry="4.5" fill="#DC6B51" opacity="0.35" />
-          <ellipse cx="219" cy="126" rx="8" ry="4.5" fill="#DC6B51" opacity="0.35" />
-          <polygon points="176,122 184,122 180,127" fill="#DC6B51" />
+          <ellipse cx="141" cy="126" rx="8" ry="4.5" fill="#D97335" opacity="0.35" />
+          <ellipse cx="219" cy="126" rx="8" ry="4.5" fill="#D97335" opacity="0.35" />
+          <polygon points="176,122 184,122 180,127" fill="#D97335" />
           <path d="M172 130 Q176 135 180 129 Q184 135 188 130" stroke="#0F172A" strokeWidth="2.5" strokeLinecap="round" fill="none" />
           <line x1="112" y1="118" x2="132" y2="120" stroke="#94A3B8" strokeWidth="2" strokeLinecap="round" />
           <line x1="114" y1="128" x2="132" y2="127" stroke="#94A3B8" strokeWidth="2" strokeLinecap="round" />
           <line x1="228" y1="120" x2="248" y2="118" stroke="#94A3B8" strokeWidth="2" strokeLinecap="round" />
           <line x1="228" y1="127" x2="246" y2="128" stroke="#94A3B8" strokeWidth="2" strokeLinecap="round" />
-          <rect x="66" y="218" width="228" height="44" rx="12" fill="#0B1220" stroke="#2563EB" strokeWidth="2.5" />
-          <rect className={`kc-hero-key${leftActive ? ' is-lit' : ''}`} x="80" y="227" width="18" height="10" rx="3" fill="#DC6B51" />
+          <rect x="66" y="218" width="228" height="44" rx="12" fill="#1B2230" stroke="#F18F4C" strokeWidth="2.5" />
+          <rect className={`kc-hero-key${leftActive ? ' is-lit' : ''}`} x="80" y="227" width="18" height="10" rx="3" fill="#D97335" />
           <rect className="kc-hero-key" x="103" y="227" width="18" height="10" rx="3" fill="#334155" />
           <rect className={`kc-hero-key${leftActive ? ' is-lit' : ''}`} x="126" y="227" width="18" height="10" rx="3" fill="#334155" />
-          <rect className="kc-hero-key" x="149" y="227" width="18" height="10" rx="3" fill="#2563EB" />
+          <rect className="kc-hero-key" x="149" y="227" width="18" height="10" rx="3" fill="#F18F4C" />
           <rect className="kc-hero-key" x="172" y="227" width="18" height="10" rx="3" fill="#334155" />
           <rect className="kc-hero-key" x="195" y="227" width="18" height="10" rx="3" fill="#334155" />
           <rect className={`kc-hero-key${rightActive ? ' is-lit' : ''}`} x="218" y="227" width="18" height="10" rx="3" fill="#334155" />
-          <rect className={`kc-hero-key${rightActive ? ' is-lit' : ''}`} x="241" y="227" width="38" height="10" rx="3" fill="#DC6B51" />
+          <rect className={`kc-hero-key${rightActive ? ' is-lit' : ''}`} x="241" y="227" width="38" height="10" rx="3" fill="#D97335" />
           <rect x="80" y="242" width="30" height="10" rx="3" fill="#334155" />
-          <rect x="116" y="242" width="128" height="10" rx="3" fill="#2563EB" opacity="0.85" />
+          <rect x="116" y="242" width="128" height="10" rx="3" fill="#F18F4C" opacity="0.85" />
           <rect x="250" y="242" width="29" height="10" rx="3" fill="#334155" />
           <g className={`kc-hero-paw${leftActive ? ' is-left-down' : ''}`}>
             <ellipse cx="136" cy="214" rx="16" ry="12" fill="#F8FAFC" stroke="#CBD5E1" strokeWidth="2" />
-            <circle cx="136" cy="216" r="4" fill="#DC6B51" opacity="0.7" />
+            <circle cx="136" cy="216" r="4" fill="#D97335" opacity="0.7" />
           </g>
           <g className={`kc-hero-paw${rightActive ? ' is-right-down' : ''}`}>
             <ellipse cx="224" cy="214" rx="16" ry="12" fill="#F8FAFC" stroke="#CBD5E1" strokeWidth="2" />
-            <circle cx="224" cy="216" r="4" fill="#DC6B51" opacity="0.7" />
+            <circle cx="224" cy="216" r="4" fill="#D97335" opacity="0.7" />
           </g>
           <g className={`kc-hero-badge${leftActive ? ' is-pop' : ''}`}>
-            <rect x="50" y="150" width="28" height="28" rx="7" fill="#172638" stroke="#3B82F6" strokeWidth="1.5" />
+            <rect x="50" y="150" width="28" height="28" rx="7" fill="#252E3F" stroke="#F59C5E" strokeWidth="1.5" />
             <text x="64" y="169" textAnchor="middle" fill="#F8FAFC" fontFamily="JetBrains Mono Variable, JetBrains Mono, monospace" fontSize="13" fontWeight="700">F</text>
           </g>
           <g className={`kc-hero-badge${rightActive ? ' is-pop' : ''}`}>
-            <rect x="288" y="88" width="28" height="28" rx="7" fill="#172638" stroke="#DC6B51" strokeWidth="1.5" />
-            <text x="302" y="107" textAnchor="middle" fill="#DC6B51" fontFamily="JetBrains Mono Variable, JetBrains Mono, monospace" fontSize="13" fontWeight="700">J</text>
+            <rect x="288" y="88" width="28" height="28" rx="7" fill="#252E3F" stroke="#D97335" strokeWidth="1.5" />
+            <text x="302" y="107" textAnchor="middle" fill="#D97335" fontFamily="JetBrains Mono Variable, JetBrains Mono, monospace" fontSize="13" fontWeight="700">J</text>
           </g>
         </svg>
 
@@ -491,8 +491,8 @@ function TypingDemo({
             aria-hidden="true"
           >
             <path d="M18 58 C22 22, 88 22, 92 58 Z" fill="#F8FAFC" />
-            <polygon points="28,32 24,14 42,24" fill="#DC6B51" />
-            <polygon points="82,32 86,14 68,24" fill="#DC6B51" />
+            <polygon points="28,32 24,14 42,24" fill="#D97335" />
+            <polygon points="82,32 86,14 68,24" fill="#D97335" />
             <circle cx="43" cy="39" r="3.2" fill="#0F172A" />
             <circle cx="67" cy="39" r="3.2" fill="#0F172A" />
             <path
@@ -507,8 +507,8 @@ function TypingDemo({
               width="94"
               height="10"
               rx="5"
-              fill="#0B1220"
-              stroke="#2563EB"
+              fill="#1B2230"
+              stroke="#F18F4C"
               strokeWidth="1.5"
             />
             <ellipse
@@ -692,13 +692,13 @@ export function LandingPage({ signedIn }: { signedIn: boolean }) {
             <circle cx="116" cy="58" r="7" fill="#CBD5E1" opacity="0.4" />
             <circle cx="112" cy="112" r="13" fill="#CBD5E1" opacity="0.45" />
             <g transform="translate(65, 21)">
-              <ellipse cx="22" cy="18" rx="9" ry="7" fill="#0B1220" />
-              <circle cx="22" cy="8" r="6" fill="#0B1220" />
-              <polygon points="17,5 16,-1 21,3" fill="#0B1220" />
-              <polygon points="27,5 28,-1 23,3" fill="#0B1220" />
+              <ellipse cx="22" cy="18" rx="9" ry="7" fill="#1B2230" />
+              <circle cx="22" cy="8" r="6" fill="#1B2230" />
+              <polygon points="17,5 16,-1 21,3" fill="#1B2230" />
+              <polygon points="27,5 28,-1 23,3" fill="#1B2230" />
               <path
                 d="M14 20 C6 20, 5 11, 10 9"
-                stroke="#0B1220"
+                stroke="#1B2230"
                 strokeWidth="2.5"
                 strokeLinecap="round"
                 fill="none"
@@ -854,7 +854,7 @@ export function LandingPage({ signedIn }: { signedIn: boolean }) {
               <span className="kc-app-preview__badge">
                 {previewTheme === 'light'
                   ? 'Light · #F8FAFC'
-                  : 'Dark · #0B1220'}
+                  : 'Dark · #1B2230'}
               </span>
             </div>
             <div className="kc-app-preview__body">

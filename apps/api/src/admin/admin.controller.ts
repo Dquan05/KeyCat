@@ -37,6 +37,10 @@ export class AdminController {
     private readonly ops: AdminOperationsService,
   ) {}
 
+  @Get('overview') async overview(@Req() r: RequestContext) {
+    return wrap(await this.ops.overview(), r);
+  }
+
   @Get('courses') async courses(
     @Query() q: Record<string, string>,
     @Req() r: RequestContext,

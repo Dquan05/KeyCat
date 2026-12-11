@@ -16,3 +16,10 @@ Thumbs.db
 .agents/
 apps/api/uploads/
 *.log
+
+# Downloaded HTML design references at the repository root
+/keycat_*.html
+
+# Local source documents
+/KeyCat_PHAN_TICH_THIET_KE_V3.docx
+/KeyCat_PHAN_TICH_THIET_KE_V3.md

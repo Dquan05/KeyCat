@@ -84,6 +84,7 @@
 | POST | `/auth/verify-email` | Guest | `token` | verification success (`verifiedAt`) |
 | POST | `/auth/resend-verification` | Guest | `email` | generic accepted; throttled |
 | POST | `/auth/login` | Guest | `email, password` | access token, sanitized `user`; set refresh cookie |
+| POST | `/auth/admin/login` | Guest | `identifier` (username or email), `password` | Same session response for an active Admin. Valid Member credentials receive `401 AUTH_INVALID` without a session. Shares the login rate limit. |
 | POST | `/auth/refresh` | Refresh cookie | no JSON body | rotate refresh cookie + access token |
 | POST | `/auth/logout` | Auth/refresh cookie | optional session scope TBD | revoke current session; clear refresh cookie |
 | POST | `/auth/forgot-password` | Guest | `email` | generic accepted (avoid enumeration) |

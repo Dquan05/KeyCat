@@ -77,11 +77,16 @@ export async function resendVerification(email: string) {
 export async function login(
   identifier: string,
   password: string,
+  admin = false,
 ): Promise<Account> {
   const result = await request<{ accessToken: string; user: Account }>(
-    '/auth/login',
+    admin ? '/auth/admin/login' : '/auth/login',
     'POST',
-    { identifier, email: identifier.includes('@') ? identifier : undefined, password },
+    {
+      identifier,
+      email: identifier.includes('@') ? identifier : undefined,
+      password,
+    },
   );
   accessToken = result.accessToken;
   return result.user;

@@ -1,10 +1,12 @@
 import * as Dialog from '@radix-ui/react-dialog';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router';
 import type { IconType } from 'react-icons';
 import {
+  TbAlertTriangle,
   TbArrowLeft,
   TbArrowRight,
+  TbArrowUpRight,
   TbBook2,
   TbCat,
   TbChevronDown,
@@ -13,6 +15,7 @@ import {
   TbFileText,
   TbHistory,
   TbHome,
+  TbKeyboard,
   TbLayoutDashboard,
   TbLayoutSidebarLeftCollapse,
   TbLayoutSidebarLeftExpand,
@@ -28,7 +31,7 @@ import {
 import { useT } from '../Locale';
 import { adminGroups, adminOverview } from '../admin/admin-navigation';
 import type { Session } from '../RequireSession';
-import type { Account } from '../auth/auth-api';
+import { apiRequest, type Account } from '../auth/auth-api';
 import type { Settings } from '../profile/ProfilePage';
 import { Button } from './ui/Button';
 import { Sheet } from './ui/Sheet';
@@ -319,12 +322,53 @@ function SkipLink() {
 
 const AUTH_ROUTES = new Set([
   '/login',
+  '/admin/login',
   '/register',
   '/forgot-password',
   '/reset-password',
   '/verify-email',
   '/resend-verification',
 ]);
+
+type PublicSiteConfig = {
+  maintenanceNotice: string;
+  footerText: string;
+};
+
+let cachedSiteConfig: PublicSiteConfig | null = null;
+
+function usePublicSiteConfig(): PublicSiteConfig | null {
+  const [config, setConfig] = useState<PublicSiteConfig | null>(
+    cachedSiteConfig,
+  );
+  useEffect(() => {
+    if (cachedSiteConfig) return;
+    let active = true;
+    void apiRequest<PublicSiteConfig>('/public/site-config')
+      .then((res) => {
+        cachedSiteConfig = res.data;
+        if (active) setConfig(res.data);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
+  return config;
+}
+
+function MaintenanceBar({ notice }: { notice?: string }) {
+  const t = useT();
+  if (!notice?.trim()) return null;
+  return (
+    <div className="kc-maintenance-bar" role="status">
+      <TbAlertTriangle size={16} aria-hidden="true" />
+      <span>
+        <strong>{t('maintenanceNoticePrefix')}</strong> {notice}
+      </span>
+    </div>
+  );
+}
 
 export function PublicShell({
   session,
@@ -335,8 +379,9 @@ export function PublicShell({
   const t = useT();
   const { pathname } = useLocation();
   const landing = pathname === '/';
-  const authPage = AUTH_ROUTES.has(pathname);
+  const authPage = AUTH_ROUTES.has(pathname.replace(/\/+$/, '').toLowerCase());
   const [menuOpen, setMenuOpen] = useState(false);
+  const siteConfig = usePublicSiteConfig();
 
   function guestActions(close?: () => void) {
     return (
@@ -463,13 +508,14 @@ export function PublicShell({
           </div>
         </div>
       </header>
+      <MaintenanceBar notice={siteConfig?.maintenanceNotice} />
       <ShellMain />
       <footer
         className={landing ? 'site-footer landing-footer' : 'site-footer'}
       >
         <div>
           <Brand />
-          <span>{t('footer')}</span>
+          <span>{siteConfig?.footerText?.trim() || t('footer')}</span>
         </div>
         <nav aria-label={t('footerNav')}>
           {landing && (
@@ -506,6 +552,7 @@ export function WorkspaceShell({
   const { pathname } = useLocation();
   const practicing = !admin && /^\/practice\/[^/]+\/?$/.test(pathname);
   const [menuOpen, setMenuOpen] = useState(false);
+  const siteConfig = usePublicSiteConfig();
   const [collapsed, setCollapsed] = useState(() => {
     try {
       return localStorage.getItem(sidebarKey) === 'true';
@@ -552,13 +599,23 @@ export function WorkspaceShell({
           </div>
         ))}
         {admin && (
-          <NavItems
-            items={[
-              { to: '/dashboard', label: 'backToLearning', icon: TbArrowLeft },
-            ]}
-            compact={compact}
-            onNavigate={onNavigate}
-          />
+          <div className="kc-admin-sidebar-footer">
+            <Link
+              to="/dashboard"
+              className="kc-admin-practice-link"
+              title={compact ? t('backToLearning') : undefined}
+              aria-label={compact ? t('backToLearning') : undefined}
+              onClick={onNavigate}
+            >
+              <TbKeyboard size={19} aria-hidden="true" />
+              <span>{t('backToLearning')}</span>
+              <TbArrowUpRight
+                size={16}
+                className="kc-admin-practice-link__arrow"
+                aria-hidden="true"
+              />
+            </Link>
+          </div>
         )}
         {!admin && session?.role === 'ADMIN' && (
           <NavItems
@@ -578,27 +635,29 @@ export function WorkspaceShell({
       data-collapsed={collapsed}
       data-practicing={practicing || undefined}
     >
-      <div className="kc-workspace-ambient" aria-hidden="true">
-        <div className="kc-ambient-dots" />
-        <div className="kc-ambient-blob kc-ambient-blob--a" />
-        <div className="kc-ambient-blob kc-ambient-blob--b" />
-        <div className="kc-ambient-stars">
-          {ambientStars.map((star) => (
-            <span
-              key={star.id}
-              className="kc-star-dot"
-              style={{
-                top: star.top,
-                left: star.left,
-                width: star.size,
-                height: star.size,
-                animationDuration: star.dur,
-                animationDelay: star.delay,
-              }}
-            />
-          ))}
+      {!admin && (
+        <div className="kc-workspace-ambient" aria-hidden="true">
+          <div className="kc-ambient-dots" />
+          <div className="kc-ambient-blob kc-ambient-blob--a" />
+          <div className="kc-ambient-blob kc-ambient-blob--b" />
+          <div className="kc-ambient-stars">
+            {ambientStars.map((star) => (
+              <span
+                key={star.id}
+                className="kc-star-dot"
+                style={{
+                  top: star.top,
+                  left: star.left,
+                  width: star.size,
+                  height: star.size,
+                  animationDuration: star.dur,
+                  animationDelay: star.delay,
+                }}
+              />
+            ))}
+          </div>
         </div>
-      </div>
+      )}
 
       <SkipLink />
       {!practicing && (
@@ -654,6 +713,9 @@ export function WorkspaceShell({
             {session && <AccountMenu session={session} onLogout={onLogout} />}
           </div>
         </header>
+        {!admin && !practicing && (
+          <MaintenanceBar notice={siteConfig?.maintenanceNotice} />
+        )}
         <ShellMain />
       </div>
     </div>

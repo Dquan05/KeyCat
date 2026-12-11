@@ -95,6 +95,15 @@ the browser origin. Configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`,
 `SMTP_PASSWORD` and `EMAIL_FROM` in the private env file to deliver verification
 and reset links. Without working SMTP, register cannot complete email delivery.
 
+### Local Admin account
+
+For local development only (do not use in staging/production):
+
+- **URL**: `/admin` (Shop items management: `/admin/shop-items`)
+- **Username**: `admin` (or email `admin@keycat.local`)
+
+Sign in at `/login`, then open **Quản trị** at the bottom of the sidebar or navigate directly to `/admin`. Unauthenticated requests to `/admin` redirect to `/login`; non-admin accounts receive an access denied notice.
+
 ### Local demo
 
 1. Sign in as a verified Member. Complete a Lesson, a Speed Test, and the fixed

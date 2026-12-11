@@ -1,4 +1,8 @@
 import { HttpException } from '@nestjs/common';
+import {
+  isValidTypingText,
+  normalizeTypingText,
+} from '../../../../packages/typing-core/dist/index';
 import { approvedSpeedConfig } from '../speed/speed.service';
 import { requireUuid } from '../catalog/catalog.service';
 
@@ -80,14 +84,19 @@ export function boolean(value: unknown, name: string): boolean {
   return value;
 }
 export function printableText(value: unknown): string {
+  if (typeof value !== 'string')
+    invalid('Content must be 20–5000 supported typing characters');
+  const normalized = normalizeTypingText(value);
   if (
-    typeof value !== 'string' ||
-    value.length < 20 ||
-    value.length > 5000 ||
-    !/^[\x20-\x7e]+$/.test(value)
+    normalized.length < 20 ||
+    normalized.length > 5000 ||
+    !normalized.trim() ||
+    !isValidTypingText(normalized)
   )
-    invalid('Content must be 20–5000 printable US-QWERTY characters');
-  return value;
+    invalid(
+      'Content must be 20–5000 printable US-QWERTY, code (Tab/Enter), or Vietnamese characters',
+    );
+  return normalized;
 }
 export function speed(input: Record<string, unknown>) {
   const mode = choice(input.mode, 'mode', ['TIME', 'WORDS'] as const);
