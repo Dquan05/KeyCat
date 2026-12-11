@@ -6,3 +6,6 @@ allowBuilds:
   argon2: true
   esbuild: true
   prisma: true
+overrides:
+  '@prisma/config@7.10.1>effect': 3.22.1
+  cross-spawn@^7: 7.1.1

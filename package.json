@@ -22,7 +22,7 @@
     "eslint": "^9.0.0",
     "prettier": "^3.0.0",
     "typescript": "5.9.3",
-    "typescript-eslint": "^8.0.0"
+    "typescript-eslint": "^8.75.0"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",

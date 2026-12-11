@@ -3,13 +3,14 @@
 > **Version:** 1.0 · **Date:** 15/11/2026 · **State:** PROPOSED / not implemented OpenAPI.  
 > **Base path:** `/v1` (when deployed via same-origin reverse proxy, external browser route may be `/api/v1`; proxy strips `/api`).  
 > **References:** [`requirements.md`](./requirements.md) FR-01…FR-10 · [`architecture.md`](./architecture.md) · [`database.md`](./database.md).  
-> **Caution:** Example values remain illustrative unless covered by approved D-01, D-02, D-04, D-05, A-03 or Auth scope of D-08 in `decision-log.md`. Other decisions remain pending. This document is an API design, **not generated Swagger/OpenAPI YAML**.
+> **Caution:** Use `decision-log.md` for approval status and decision scope. Example payloads illustrate the REST API design.
 
 ## 1. API-wide conventions
 
 | Aspect | Contract [PROPOSED unless PRD locked] |
 |---|---|
 | Transport | HTTPS in production, JSON UTF-8, ISO8601 UTC timestamps |
+| Response caching | API responses use `Cache-Control: no-store` |
 | Authentication | `Authorization: Bearer <access_token>`; refresh token via HttpOnly Secure cookie (SameSite per deployed topology) |
 | Authorization | Guards: Guest/Public, Member verified+ACTIVE for Start, Admin for `/admin`; owner checks for private resources |
 | Success envelope | `{ "data": ..., "meta": { "requestId": "..." } }`; paginated `meta` includes `nextCursor`, `hasMore` |
@@ -21,7 +22,7 @@
 | Timeouts/rate limits | Attempt 30 minutes; Auth login 10/15 minutes, resend/forgot 3/hour per email+IP [D-05/D-08]. Other limits TBD. |
 | Idempotency | Header `Idempotency-Key` on finish/abandon and sensitive moderation where needed |
 | Versioning | URI major `/v1`; immutable `contentVersionId`, `scoringVersion`, `typingCoreVersion` pinned per attempt |
-| Unsupported features | No Guest practice, lesson unlock, placement, OAuth, AI or playable Balloon/Space endpoints in MVP |
+| Unsupported features | No Guest practice, lesson unlock, OAuth, live AI provider or playable Balloon/Space endpoints in MVP |
 
 ### 1.1. Examples of envelopes
 
@@ -132,7 +133,7 @@ Example list item:
 }
 ```
 
-`null` goals in this example remain illustrative; valid published lessons follow approved D-01. The six approved sample lessons use goalWpm 20, minAccuracy 90% and minPassWpm 16 [D-04].
+`null` goals in this example remain illustrative; valid published lessons follow approved D-01. The nine sample lessons use goalWpm 20, minAccuracy 90% and minPassWpm 16 [D-04 and the Mixed Rows extension].
 
 ## 4. Practice/typing — FR-04, FR-05
 
@@ -146,6 +147,8 @@ Example list item:
 | GET | `/practice/attempts/:attemptId` | Owner or operational Admin | — | state, official result OR partial summary; do not expose private proof publicly |
 | GET | `/me/history` | Member owner | `mode?, status?, from?, to?,cursor?,limit?` | recent attempts with result summaries |
 | GET | `/me/stats` | Member owner | `from?,to?` | chart buckets, total active duration, WPM/accuracy derived from verified data |
+| GET | `/me/cat-house` | Member owner | — | Fish balance, equipped avatar and catalog with price and ownership |
+| POST | `/me/cat-house/avatars/:key/redeem` | Member owner | Catalog key | Updated collection. Repeating an unlocked avatar leaves balance unchanged. Insufficient balance returns `FISH_INSUFFICIENT`. |
 | GET | `/speed-test/configs` | Member | `mode?` | allowed TIME/WORDS presets/config target IDs |
 | GET | `/games` | Member | — | Speed Test available; advanced games not runnable; no fake playable links |
 
@@ -193,6 +196,10 @@ Response **illustrative contract**:
 **Event model [PROPOSED, follows v3.0]:** `eventLogVersion` + array events with `seq`, `kind` (`INSERT`,`BACKSPACE`,`PAUSE`,`RESUME`,`TIMEOUT`), `char?`, `activeTimeMs`, `shift?`, `capsLock?`. `keydown` alone insufficient for arbitrary text input; browser's composition/IME must be handled defensively. For MVP unverified IME/mobile input is ineligible for ranked results. `Tab` interception requires focus and Escape affordance.
 
 For a simple `INTRO` lesson, Finish uses `{ "eventLogVersion": 2, "acknowledged": true }`; it creates a completed unranked result with no WPM or accuracy. A typing proof cannot acknowledge an INTRO. For Speed, a completed result has `score`, `stars` and `passed` set to null; `comparisonGroup` identifies the approved D-02 mode/preset/flags/word-pool scope.
+
+Verified typing results include optional `scoredCorrectCount`. An attempt earning a first-pass Lesson reward also includes `fishEarned` in its Finish response and owner result read. Equip an unlocked avatar through `PATCH /me` with its catalog URL. The server rejects a locked avatar with `AVATAR_NOT_OWNED`.
+
+Finish and Abandon also accept compact typing proof `eventLogVersion: 3`. Each event is `[kind, activeTimeMs, char]` for `INSERT` and `[kind, activeTimeMs]` for other events. The server derives `seq` from array position. This keeps a 5,000-character template within the D-05 payload limit for a normal attempt. The same event-count and byte limits apply to both formats.
 
 ```http
 POST /v1/practice/attempts/{attemptId}/finish
@@ -242,6 +249,20 @@ Illustrative **response schema** (numbers NOT calculated from this tiny log):
 
 `POST .../abandon` returns `status: ABANDONED` and optional partial metrics **not ranked**. Expired attempts return `ATTEMPT_EXPIRED`/EXPIRED on new finalization. `FAILED` vs `COMPLETED but passed=false` follows content/mode-specific policies; do not conflate. `INTRO` ack-only completion requires separate proof version and server validator, not fabricated WPM.
 
+### 4.5. Optional typing assessment — D-10
+
+- `GET /typing-assessment` returns the fixed test's `targetId`, `testVersionId`, `scoringVersion` and the signed-in Member's own `latest` and `best` results. Both are null before the first verified finish. When the latest is also the best, `best` is null.
+- Use `POST /practice/attempts` with that `targetId` and `requestedMode: "ASSESSMENT"`. Start requires an active email-verified account. The response pins the passage and scoring version.
+- Use normal proof submission and idempotency on Finish. The response includes `status: "COMPLETED"`, `result: null` and `recorded`. `recorded: false` indicates the pinned test version was superseded. Fetch the current summary from `GET /typing-assessment`.
+- The summary contains completion time, Effective WPM, first-try accuracy, duration, correct-character count and aggregate errors for expected keys with at least five observations. Assessment results stay outside practice history, dashboard totals, lesson progress and leaderboards.
+
+#### Phân tích mô phỏng local
+
+- `GET /typing-assessment` thêm `analysisAvailable` theo cấu hình và quyền Member đã xác minh email.
+- `POST /typing-assessment/analysis` nhận `{ locale: "vi" | "en" }` và `Idempotency-Key` dạng UUID. Backend đọc kết quả đề hiện hành của chủ phiên. Trả `mode: "mock"`, chỉ báo dự phòng, phân tích theo schema, nguồn học liệu và tối đa một liên kết Lesson.
+- `GET /admin/assessment-ai` trả hạn mức riêng từng luồng và tối đa 20 trace trong thời hạn lưu. `POST /admin/assessment-ai/fixture` nhận `locale`, mã fixture và cùng header chống gửi lặp. Hai route yêu cầu Admin.
+- Khi tắt trả `503 ANALYSIS_DISABLED`. Khi thiếu kết quả hiện hành trả `409 ASSESSMENT_ANALYSIS_NO_RESULT`. Dùng lại khóa với đầu vào khác trả `409 IDEMPOTENCY_CONFLICT`. Hết quota trả `429 ANALYSIS_LIMITED`. Các lỗi này giữ nguyên kết quả chính thức.
+
 ## 5. Templates and moderation — FR-07, FR-08, FR-10
 
 ### 5.1. Owner-facing endpoints
@@ -249,15 +270,31 @@ Illustrative **response schema** (numbers NOT calculated from this tiny log):
 | Method | Endpoint | Auth | Request/query | Response |
 |---|---|---|---|---|
 | GET | `/templates` | Member owner | `type?,status?,sort?(createdAt),cursor?,limit?` | own templates incl PRIVATE/PENDING/REJECTED |
-| POST | `/templates` | Member | `title,type,content,gameTypeKey?` | 201 private draft + content version |
+| POST | `/templates` | Member | `title,type,content` | 201 private TEXT draft + content version |
 | GET | `/templates/:templateId` | Owner; or public approved version under public policy | — | owner sees draft and published pointers; others only approved public info |
 | PATCH | `/templates/:templateId` | Owner | title/content patch + `expectedVersionId` | new draft version; previous public version unchanged |
-| DELETE | `/templates/:templateId` | Owner | — | archive/soft-delete by policy; never destroy old historical attempt |
-| POST | `/templates/:templateId/clone` | Member + source permission | `title?` | new owner private draft; source/license validation |
+| DELETE | `/templates/:templateId` | Owner | — | Archive a private template. A pending review or published version returns 409 `REVIEW_CONFLICT`. Admin approval is required to hide published templates. Historical attempts are retained. |
+| POST | `/templates/:templateId/clone` | Member + source permission | `title?` | new owner private TEXT draft; source/license validation |
 | POST | `/templates/:templateId/submit-review` | Owner | `contentVersionId` | pending submission exact version |
-| POST | `/templates/:templateId/report` | Member | `reasonCode,description?` | report accepted after rate limit |
+| POST | `/templates/:templateId/report` | Member | `reasonCode,description?,expectedContentVersionId?` | report ID and status after rate limit |
 
-**[LOCKED–PRD]** `TEXT` = text content, `GAME_CONTENT` = **content-only** (words/quotes/whitelisted presets), cannot modify engine, scoring, spawn rules or supply JS. **[PROPOSED A-05]** because only Speed Test runs in MVP, permit GAME_CONTENT only for compatible Speed Test data; future Balloon/Space game types cannot be started. Need PO confirmation, not a silently added product restriction.
+### Yêu cầu ẩn mẫu và tài khoản
+
+| Method | Path | Quyền | Body | Kết quả |
+|---|---|---|---|---|
+| GET / POST | `/me/hide-request` | ACTIVE Member | POST `{ reason }` | Yêu cầu gần nhất hoặc `null`. POST trả yêu cầu đang chờ nếu đã có. |
+| GET / POST | `/templates/:id/hide-request` | ACTIVE Member, chủ mẫu để gửi | POST `{ reason, contentVersionId }` | GET chỉ trả yêu cầu của người gọi. POST kiểm tra phiên bản công khai hiện tại. |
+| PATCH | `/me/hide-requests/:id/withdraw` | Chủ yêu cầu | — | Rút yêu cầu `PENDING`. |
+| GET | `/admin/hide-requests` | Admin | Query `status, cursor, limit` | Hàng đợi theo trạng thái, mặc định `PENDING`. |
+| PATCH | `/admin/hide-requests/:id` | Admin | `{ decision: 'APPROVED' \| 'REJECTED', reason }` | Quyết định và audit trong cùng giao dịch. Duyệt bản công khai đã thay đổi trả 409. |
+| PATCH | `/admin/users/:id/visibility` | Admin khác tài khoản đích | `{ action: 'HIDE' \| 'RESTORE', reason }` | Xóa mềm hoặc phục hồi trạng thái trước khi ẩn. Phiên cũ bị thu hồi. |
+| GET | `/admin/users/:id/hidden-activity` | Admin | Query `cursor, limit` | Kết quả đã hoàn thành có phân trang, tóm tắt bài đầu vào và các mục audit gần nhất của tài khoản đang ẩn. |
+
+Lý do bắt buộc, tối đa 500 ký tự. `WITHDRAWN`, `REJECTED` và `APPROVED` là trạng thái kết thúc. Duyệt yêu cầu gắn đúng phiên bản mẫu công khai. Xóa mềm tài khoản không sửa quyết định kiểm duyệt của mẫu và không xóa kết quả. Hồ sơ tài khoản dùng `avatarUrl` từ bộ ảnh tĩnh của ketycat và chuỗi rỗng để đặt lại mặc định.
+
+**[A-05]** `GAME_CONTENT` accepts `{ "text": "one two three four five", "mode": "TIME", "preset": 60 }` as `content` and uses `SPEED_TEST` as its game type. Text contains 20–5,000 printable US-QWERTY characters and may contain repeated words. For WORDS, the server rejects lists shorter than the preset and uses the first `preset` words in order. For TIME, the attempt uses the saved text in order and ends at the timer. Executable content and fields that change engine behavior or scoring are rejected.
+
+**Private template API:** under D-10, creating or cloning a `GAME_CONTENT` template returns 422. Existing game templates keep their data and can be read, edited and practised under the current access rules. Create, update, and clone return saved `content`. Detail returns `personalBest` for the current `GAME_CONTENT` version or `null`. Start through `/practice/attempts` with the template's `targetId` and `TEMPLATE_TEXT` or `TEMPLATE_GAME_CONTENT`. Template results use server replay and carry `eligibleForRanking: false`. `/me/history` and `/me/stats` exclude `TEMPLATE_GAME_CONTENT` runs.
 
 Example create TEXT:
 
@@ -280,25 +317,27 @@ Example response:
 
 **Version check:** PATCH creates new immutable draft version. Reject malformed text, disallowed HTML/script, unlicensed source if shared, excessive length [D-04], unauthorized owner, and disallowed GAME_CONTENT keys.
 
+**Submission:** Owner list and detail expose `pendingContentVersionId`. `POST /templates/:templateId/submit-review` returns `reviewId` and `PENDING_REVIEW` for the exact saved draft sent in `contentVersionId`. Repeating the same pending submission returns its original review ID without consuming quota. A stale draft or a different version already pending returns 409. Under D-08, submitting more than five distinct templates in a calendar day in `Asia/Ho_Chi_Minh`, reaching three submissions for one template in the preceding 24 hours, or resubmitting within six hours of rejection returns 429. The owner can keep editing and practising while review is pending. The active review retains its original title and content version, and the current public pointer and visibility follow D-07.
+
 ### 5.2. Explore / public catalog
 
 | Method | Endpoint | Auth | Query | Response |
 |---|---|---|---|---|
-| GET | `/explore/templates` | Member; Guest metadata only if D-06 allows | `type?,sort?(newest/oldest/popular),cursor?,limit?` | **approved published** template summaries |
-| GET | `/explore/templates/:templateId` | Member; Guest metadata if D-06 allows | — | public approved version, author, attribution, verified starts/completions |
+| GET | `/explore/templates` | Guest/Member | `query?,type?,sort?(newest/oldest/popular),cursor?,limit?` | summaries of approved published versions |
+| GET | `/explore/templates/:templateId` | Guest/Member | — | published metadata and play counts, with content and Start IDs for authenticated members |
 
-**No** private, pending, rejected, hidden or newer unapproved draft version in public response. Viewing detail **does not count** as starting/completing a template. Only valid Start creates STARTED; official verified completion creates COMPLETED. Guest can click sign-in CTA but cannot Start.
+Explore reads the exact approved version and its submitted title. Guest receives metadata only under D-06. Public Start includes `publicContentVersionId` matching the displayed version; a replaced version returns `409`. Starts from My Templates are private. Public Start and a verified Finish with positive duration each record one event. Popularity sorts by completed plays; the Contributors count uses distinct completing users and excludes the author. Reports pin the published version, accept `ABUSE`, `COPYRIGHT`, `SPAM`, or `OTHER` and allow five reports per Member per rolling hour. A report does not change template publication state.
 
 ### 5.3. Admin review endpoints
 
 | Method | Endpoint | Auth | Request/query | Response |
 |---|---|---|---|---|
-| GET | `/admin/templates/review-queue` | Admin | `status=PENDING_REVIEW,cursor?,limit?` | submission id, exact `contentVersionId`, source and metadata |
+| GET | `/admin/templates/review-queue` | Admin | `status?` (`PENDING_REVIEW` default, `APPROVED`, `REJECTED`), `cursor?,limit?` | submission id, exact `contentVersionId`, source and metadata |
 | GET | `/admin/templates/:id/reviews/:reviewId` | Admin | — | full submitted immutable version + review status |
 | POST | `/admin/templates/:id/decision` | Admin | `reviewId, contentVersionId, decision, reason?, expectedStatus` | approved/rejected exact version; audit id |
-| POST | `/admin/templates/:id/hide` | Admin | `reason` | hidden and audit |
-| GET | `/admin/templates/reports` | Admin | `status?,cursor?,limit?` | reports list |
-| PATCH | `/admin/templates/reports/:reportId` | Admin | `status,notes?` | moderated report + audit |
+| POST | `/admin/templates/:id/hide` | Admin | `reason, expectedContentVersionId?` | public pointer cleared and audit ID |
+| GET | `/admin/templates/reports` | Admin | `status?` (`OPEN` default), `cursor?,limit?` | reports with pinned version and reporter username |
+| PATCH | `/admin/templates/reports/:reportId` | Admin | `status` (`REVIEWED` or `CLOSED`), `notes?` | updated status and audit ID |
 
 Example review decision:
 
@@ -310,24 +349,27 @@ Example review decision:
 }
 ```
 
-If two Admins decide concurrently or `contentVersionId` does not match pending submission → `409 REVIEW_CONFLICT` or `TEMPLATE_VERSION_CONFLICT`. After approval only that content version goes public. Subsequent edit creates new private draft and requires another submission. Existing published version behavior is **[PENDING D-07]**.
+If two Admins decide concurrently or `contentVersionId` does not match the pending submission, the conflicting request returns `409 REVIEW_CONFLICT` or `TEMPLATE_VERSION_CONFLICT`. A rejection or hide requires a reason. Under D-07, editing, submitting or rejecting a draft keeps the existing public version. Approval moves the public pointer only to the approved submission, even if the owner has since saved a newer draft. Hide clears the public pointer and preserves any pending review.
 
 ## 6. Leaderboards — FR-08
 
 | Method | Endpoint | Auth | Query | Response |
 |---|---|---|---|---|
-| GET | `/leaderboards` | Member; Guest subject to D-06 | `boardKey,period?,speedConfigId?,cursor?,limit?` | position, user, metric, tie-break info, updatedAt |
+| GET | `/leaderboards` | Guest/Member under D-06 | `boardKey,period?,speedConfigId?,cursor?,limit?` | rank, user, metric, tie-break info, updatedAt and `myRank` for the signed-in Member in this scope |
+| GET | `/leaderboards/speed-configs` | Guest/Member under D-06 | — | Public metadata for official configurations available as Speed Test filters |
 
 **Supported board keys:** `LESSONS_TOTAL`, `SPEED_TEST`, `CONTRIBUTORS`, `GAMES_TOTAL` (empty/no games in MVP). **[LOCKED–PRD]** never merge their metrics.
 
 | Board | Source & ranking metric | Guardrails |
 |---|---|---|
-| LESSONS_TOTAL | Sum best score for each published Lesson for each user | Verified outcomes only, no repeat farming; weekly/monthly best computed inside selected period, not all-time projection |
-| SPEED_TEST | Best verified effective WPM | Compare only same compatible Speed mode/config/version [D-02]; first-try accuracy tie-break as proposed in v3.0, final D-03 |
-| CONTRIBUTORS | Unique distinct verified users who complete an author's public templates | Exclude author self-play, views, invalid/private/removed attempts |
+| LESSONS_TOTAL | Sum best score for each published Lesson for each user | Verified outcomes only; compute the best inside the selected period. Break ties by total stars descending, then total duration of the selected results ascending. |
+| SPEED_TEST | Best verified effective WPM | Compare compatible official configurations per D-02 and A-05. Break ties by first-try accuracy descending, then result timestamp ascending. |
+| CONTRIBUTORS | Unique distinct verified users who complete an author's public templates | Exclude author self-play and invalid/private/removed attempts. Count completions of superseded approved versions while their template remains public. Break ties by number of public templates descending. |
 | GAMES_TOTAL | No playable advanced games in MVP | Empty / coming soon; never copy Speed score |
 
-**[PENDING D-03]** precise `period` enum/timezone boundaries, tie-break and user rank position policy; do not hardcode a weekly UTC default without approval. If config/period unsupported return 400 `INVALID_FILTER` rather than mixing incomparable data.
+**[D-03]** Periods are `all_time` (default), `weekly` and `monthly`. Weekly starts on Monday at 00:00 and monthly on day one at 00:00 in `Asia/Ho_Chi_Minh`. Equal metrics and tie-break values share a rank. User ID stabilizes the display order. Member rank is scoped to the same filters and available outside the current page. A Member with no qualifying result receives an unranked state. Results affected by removed Lessons, hidden templates or suspended/hidden accounts are excluded from public ranks. Unsupported config or period returns 400 `INVALID_FILTER`.
+
+**[A-05]** The `SPEED_TEST` board accepts eligible verified results from official KeyCat configurations and applies the D-02 compatibility rules. A `GAME_CONTENT` attempt can contribute to a personal best for its pinned template version and preset. Verified completions of published templates can count toward `CONTRIBUTORS` under its existing guardrails.
 
 Example list envelope:
 
@@ -343,7 +385,7 @@ Example list envelope:
 }
 ```
 
-**Note:** `all_time`, speeds and rank are **illustrative**; period support cannot be finalized before D-03. Empty Games example: `{"data":{"boardKey":"GAMES_TOTAL","items":[],"status":"COMING_SOON"},"meta":{"requestId":"req_example"}}`.
+**Empty Games example:** `{"data":{"boardKey":"GAMES_TOTAL","items":[],"status":"COMING_SOON"},"meta":{"requestId":"req_example"}}`.
 
 ## 7. Admin content, users, appearance and audit — FR-10
 
@@ -367,6 +409,8 @@ Example list envelope:
 | GET | `/admin/audit-logs` | Admin | `actorId?,action?,from?,to?,cursor?,limit?` | sanitized append-only logs |
 
 **Version policy:** publish creates/points to immutable approved content version; old attempts pinned to old version do not change. Admin content edits **never** write to historical scored results. Admin cannot promote own public registration to ADMIN via client `role`. Cannot suspend the last authorized Admin without safe policy (design recommendation from v3.0). Site settings cannot be used to bypass auth or directly override versioned scoring.
+
+**ADMIN-02 metadata scope (approved 20/11/2026):** `site-settings` chỉ cho phép `maintenanceNotice` và `footerText` (chuỗi tối đa 200 ký tự, có thể rỗng). Theme chỉ nhận key `light`/`dark` và bốn token màu `background`, `surface`, `text`, `accent` theo định dạng `#RRGGBB`. Banner image chỉ nhận đường dẫn asset nội bộ `/assets/...` với đuôi ảnh hợp lệ; target chỉ nhận route nội bộ. Các khóa auth/scoring và URL từ xa không được phép ghi qua các endpoint này.
 
 **Media [optional, needs limits D-08]:** if avatar/banner upload enabled, propose `POST /me/avatar` and `POST /admin/banners/:id/image` with validated MIME, size, object storage; **not mandatory as operational endpoint until asset handling confirmed**. No arbitrary remote URL uploads without SSRF protection.
 
@@ -416,10 +460,10 @@ Example list envelope:
 
 ## 10. Rate limiting, security, CORS, secrets
 
-- **Auth:** server-only password hash (Argon2id/bcrypt), login/verify/reset rate limit, rotating refresh hash, short-lived access token, bearer guard; refresh/logout need CSRF/origin protections consistent with cookie mode.
+- **Auth:** server-only Argon2id password hash, login/verify/reset rate limit, rotating refresh hash, short-lived access token and bearer guard. Refresh/logout require the configured browser Origin. Login validates the browser Origin when supplied and continues to support direct API clients that omit it.
 - **CORS:** prefer same-origin `/api/v1`; on cross-origin configure explicit origin allowlist, `credentials` only when needed; never wildcard with cookies.
 - **Secrets:** API env/secret store for JWT signing, DB URL, SMTP creds, object storage keys; frontend environment holds **only public config**. `.env.example` contains placeholders, never real keys.
-- **Privacy:** no collection of keyboard input outside practice; raw proof cap/retention D-05; don't return raw logs in leaderboard/history responses.
+- **Privacy:** collect keyboard input only during practice. D-05 governs raw proof limits and retention. Browser storage keeps active proof for local resume and retry, then removes it after recorded Finish, Abandon, expiry cleanup or explicit session termination. Leaderboard/history responses contain aggregate metrics.
 - **Abuse:** rate-limit templates/reports; file MIME/size validation D-08; sanitize external links; admin audit for sensitive writes.
 
 ## 11. Contract testing & implementation gate
