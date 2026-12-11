@@ -7,6 +7,7 @@ export type Account = {
   emailVerified: boolean;
   displayName?: string | null;
   timezone?: string | null;
+  avatarUrl?: string | null;
 };
 
 type Envelope<T> = { data: T; meta: { requestId: string } };
@@ -73,11 +74,14 @@ export async function resendVerification(email: string) {
   });
 }
 
-export async function login(email: string, password: string): Promise<Account> {
+export async function login(
+  identifier: string,
+  password: string,
+): Promise<Account> {
   const result = await request<{ accessToken: string; user: Account }>(
     '/auth/login',
     'POST',
-    { email, password },
+    { identifier, email: identifier.includes('@') ? identifier : undefined, password },
   );
   accessToken = result.accessToken;
   return result.user;
@@ -151,6 +155,9 @@ export function authMessage(error: unknown): string {
       ACCOUNT_SUSPENDED: 'This account is suspended.',
       SERVICE_UNAVAILABLE: 'The service is temporarily unavailable.',
       VALIDATION_ERROR: 'The information entered is invalid.',
+      FISH_INSUFFICIENT: 'You do not have enough Fish for this avatar.',
+      AVATAR_NOT_OWNED: 'Unlock this avatar before equipping it.',
+      AVATAR_NOT_FOUND: 'This avatar is unavailable.',
     };
     return (
       english[error.code] || `Request failed (${error.code}). Please retry.`
@@ -232,8 +239,17 @@ export function apiMessage(error: unknown): string {
       UNSUPPORTED_DEVICE: 'A desktop keyboard is required for scored practice.',
       ATTEMPT_EXPIRED: 'This attempt has expired. Start a new one.',
       CONTENT_UNPUBLISHED: 'This content is unavailable.',
+      CONFLICT: 'The current state has changed. Reload and try again.',
+      REVIEW_CONFLICT:
+        'The version or review state has changed. Reload and try again.',
       NOT_FOUND: 'Content not found.',
       INVALID_EVENT_LOG: 'Typing data is invalid. Start again.',
+      ANALYSIS_LIMITED: 'Daily analysis limit reached. Try again tomorrow.',
+      ANALYSIS_DISABLED: 'Local analysis is disabled.',
+      ASSESSMENT_ANALYSIS_NO_RESULT:
+        'Complete the current assessment before analysing it.',
+      IDEMPOTENCY_CONFLICT:
+        'The analysis input changed. Try again with the current result.',
       EVENT_LOG_TOO_LARGE: 'Typing data exceeded the limit. Start again.',
       VALIDATION_ERROR: 'The information entered is invalid.',
     };
@@ -249,10 +265,23 @@ export function apiMessage(error: unknown): string {
       'Cần máy tính có bàn phím vật lý US QWERTY để luyện gõ.',
     ATTEMPT_EXPIRED: 'Phiên đã hết hạn. Hãy bắt đầu phiên mới.',
     CONTENT_UNPUBLISHED: 'Nội dung này hiện không khả dụng.',
+    CONFLICT: 'Trạng thái đã thay đổi. Hãy tải lại và thử lại.',
+    REVIEW_CONFLICT:
+      'Phiên bản hoặc trạng thái duyệt đã thay đổi. Hãy tải lại và thử lại.',
     NOT_FOUND: 'Không tìm thấy nội dung.',
     INVALID_EVENT_LOG: 'Dữ liệu gõ không hợp lệ. Hãy bắt đầu lại.',
+    ANALYSIS_LIMITED:
+      'Đã hết lượt phân tích hôm nay. Hãy quay lại vào ngày mai.',
+    ANALYSIS_DISABLED: 'Phân tích cục bộ đang tắt.',
+    ASSESSMENT_ANALYSIS_NO_RESULT:
+      'Hãy hoàn thành bài kiểm tra hiện tại trước khi phân tích.',
+    IDEMPOTENCY_CONFLICT:
+      'Dữ liệu phân tích đã thay đổi. Hãy thử lại với kết quả hiện tại.',
     EVENT_LOG_TOO_LARGE: 'Phiên gõ vượt giới hạn dữ liệu. Hãy bắt đầu lại.',
     VALIDATION_ERROR: 'Dữ liệu nhập không hợp lệ.',
+    FISH_INSUFFICIENT: 'Bạn chưa đủ Cá để đổi avatar này.',
+    AVATAR_NOT_OWNED: 'Hãy mở khóa avatar trước khi trang bị.',
+    AVATAR_NOT_FOUND: 'Avatar này hiện không khả dụng.',
   };
   return (
     messages[error.code] ||
