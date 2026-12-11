@@ -1,0 +1,60 @@
+<svg viewBox="0 0 360 320" fill="none" xmlns="http://www.w3.org/2000/svg" class="w-full h-auto">
+<ellipse cx="180" cy="248" rx="125" ry="26" fill="#2563EB" opacity="0.22" />
+<path class="cat-tail" d="M242 200 C286 196, 304 156, 286 132 C275 117, 256 125, 260 139" stroke="#DC6B51" stroke-width="14" stroke-linecap="round" fill="none" />
+<rect x="114" y="128" width="132" height="106" rx="52" fill="#F8FAFC" />
+<path d="M115 186 C115 162, 134 150, 180 150 C226 150, 245 162, 245 186 L245 224 C245 234, 236 240, 224 240 L136 240 C124 240, 115 234, 115 224 Z" fill="#1E3A5F" />
+<line x1="166" y1="158" x2="166" y2="186" stroke="#F8FAFC" stroke-width="3" stroke-linecap="round" />
+<line x1="194" y1="158" x2="194" y2="186" stroke="#F8FAFC" stroke-width="3" stroke-linecap="round" />
+<ellipse cx="180" cy="112" rx="64" ry="54" fill="#F8FAFC" />
+<path d="M126 88 C134 62, 162 56, 178 60 C172 78, 152 96, 126 88 Z" fill="#DC6B51" />
+<path d="M234 92 C226 68, 206 60, 194 62 C202 78, 214 92, 234 92 Z" fill="#334155" />
+<polygon points="124,84 118,40 154,64" fill="#DC6B51" stroke="#F8FAFC" stroke-width="4" stroke-linejoin="round" />
+<polygon points="130,76 127,51 146,66" fill="#FDE2D8" />
+<polygon points="236,84 242,40 206,64" fill="#334155" stroke="#F8FAFC" stroke-width="4" stroke-linejoin="round" />
+<polygon points="230,76 233,51 214,66" fill="#FDE2D8" />
+<path d="M116 112 C116 64, 244 64, 244 112" stroke="#2563EB" stroke-width="6" stroke-linecap="round" fill="none" />
+<rect x="108" y="98" width="14" height="32" rx="7" fill="#2563EB" />
+<rect x="238" y="98" width="14" height="32" rx="7" fill="#2563EB" />
+<circle cx="156" cy="114" r="7" fill="#0F172A" />
+<circle cx="158.5" cy="111.5" r="2.3" fill="#FFFFFF" />
+<circle cx="204" cy="114" r="7" fill="#0F172A" />
+<circle cx="206.5" cy="111.5" r="2.3" fill="#FFFFFF" />
+<ellipse cx="141" cy="126" rx="8" ry="4.5" fill="#DC6B51" opacity="0.35" />
+<ellipse cx="219" cy="126" rx="8" ry="4.5" fill="#DC6B51" opacity="0.35" />
+<polygon points="176,122 184,122 180,127" fill="#DC6B51" />
+<path d="M172 130 Q176 135 180 129 Q184 135 188 130" stroke="#0F172A" stroke-width="2.5" stroke-linecap="round" fill="none" />
+<line x1="112" y1="118" x2="132" y2="120" stroke="#94A3B8" stroke-width="2" stroke-linecap="round" />
+<line x1="114" y1="128" x2="132" y2="127" stroke="#94A3B8" stroke-width="2" stroke-linecap="round" />
+<line x1="228" y1="120" x2="248" y2="118" stroke="#94A3B8" stroke-width="2" stroke-linecap="round" />
+<line x1="228" y1="127" x2="246" y2="128" stroke="#94A3B8" stroke-width="2" stroke-linecap="round" />
+<rect x="66" y="218" width="228" height="44" rx="12" fill="#0B1220" stroke="#2563EB" stroke-width="2.5" />
+<rect id="heroKeyA" class="hero-key" x="80" y="227" width="18" height="10" rx="3" fill="#DC6B51" />
+<rect class="hero-key" x="103" y="227" width="18" height="10" rx="3" fill="#334155" />
+<rect id="heroKeyLeft" class="hero-key" x="126" y="227" width="18" height="10" rx="3" fill="#334155" />
+<rect class="hero-key" x="149" y="227" width="18" height="10" rx="3" fill="#2563EB" />
+<rect class="hero-key" x="172" y="227" width="18" height="10" rx="3" fill="#334155" />
+<rect class="hero-key" x="195" y="227" width="18" height="10" rx="3" fill="#334155" />
+<rect id="heroKeyRight" class="hero-key" x="218" y="227" width="18" height="10" rx="3" fill="#334155" />
+<rect id="heroKeyD" class="hero-key" x="241" y="227" width="38" height="10" rx="3" fill="#DC6B51" />
+<rect x="80" y="242" width="30" height="10" rx="3" fill="#334155" />
+<rect x="116" y="242" width="128" height="10" rx="3" fill="#2563EB" opacity="0.85" />
+<rect x="250" y="242" width="29" height="10" rx="3" fill="#334155" />
+<g id="heroPawLeft" class="hero-paw">
+<ellipse cx="136" cy="214" rx="16" ry="12" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="2" />
+<circle cx="136" cy="216" r="4" fill="#DC6B51" opacity="0.7" />
+</g>
+<g id="heroPawRight" class="hero-paw">
+<ellipse cx="224" cy="214" rx="16" ry="12" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="2" />
+<circle cx="224" cy="216" r="4" fill="#DC6B51" opacity="0.7" />
+</g>
+<g opacity="0.95">
+<g id="heroBadgeA" class="transition-transform duration-100">
+<rect x="50" y="150" width="28" height="28" rx="7" fill="#172638" stroke="#3B82F6" stroke-width="1.5" />
+<text x="64" y="169" text-anchor="middle" fill="#F8FAFC" font-family="JetBrains Mono" font-size="13" font-weight="700">A</text>
+</g>
+<g id="heroBadgeD" class="transition-transform duration-100">
+<rect x="288" y="88" width="28" height="28" rx="7" fill="#172638" stroke="#DC6B51" stroke-width="1.5" />
+<text x="302" y="107" text-anchor="middle" fill="#DC6B51" font-family="JetBrains Mono" font-size="13" font-weight="700">D</text>
+</g>
+</g>
+</svg>
