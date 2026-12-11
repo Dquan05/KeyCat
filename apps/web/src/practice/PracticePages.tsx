@@ -173,7 +173,12 @@ export function PracticePage({
   const t = useT();
   const { attemptId = '' } = useParams();
   const navigate = useNavigate();
-  const { equippedTappo, equippedPaws } = useShopLoadout();
+  const {
+    equippedTappo,
+    equippedPaws,
+    activeThemeBackgroundUrl,
+    themeMode,
+  } = useShopLoadout();
 
   const [stored, setStored] = useState<Stored | null>(() =>
     readStored(attemptId),
@@ -750,9 +755,21 @@ export function PracticePage({
 
   return (
     <section
-      className="page practice-page kc-practice-page kc-practice-compact"
+      className={`page practice-page kc-practice-page kc-practice-compact${
+        activeThemeBackgroundUrl ? ' has-theme-bg' : ''
+      }`}
       data-cat={pawsBreed}
+      data-theme-bg-mode={activeThemeBackgroundUrl ? themeMode : undefined}
     >
+      {activeThemeBackgroundUrl && (
+        <div
+          className="kc-practice-theme-bg"
+          aria-hidden="true"
+          style={{
+            backgroundImage: `url("${activeThemeBackgroundUrl.replace(/"/g, '\\"')}")`,
+          }}
+        />
+      )}
       {/* Semantic heading hidden visually (topbar already shows Practice) */}
       <h1 className="sr-only">{isIntro ? t('intro') : t('typeText')}</h1>
 

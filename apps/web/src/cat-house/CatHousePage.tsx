@@ -114,13 +114,25 @@ function ItemPreview({ item }: { item: ShopItemDto }) {
 
   // THEME
   const bg = typeof cfg.background === 'string' ? cfg.background : '#f8fafc';
+  const bgImg =
+    typeof cfg.backgroundImageUrl === 'string'
+      ? cfg.backgroundImageUrl.trim()
+      : '';
   const surface = typeof cfg.surface === 'string' ? cfg.surface : '#ffffff';
   const accent = typeof cfg.accent === 'string' ? cfg.accent : '#F18F4C';
   const warm = typeof cfg.accentWarm === 'string' ? cfg.accentWarm : '#D97335';
   return (
     <div
       className="kc-shop-preview kc-shop-preview--theme"
-      style={{ background: bg, borderColor: surface }}
+      style={{
+        backgroundColor: bg,
+        backgroundImage: bgImg
+          ? `linear-gradient(rgba(15,23,42,0.18), rgba(15,23,42,0.18)), url("${bgImg.replace(/"/g, '\\"')}")`
+          : undefined,
+        backgroundSize: bgImg ? 'cover' : undefined,
+        backgroundPosition: bgImg ? 'center' : undefined,
+        borderColor: surface,
+      }}
     >
       <div className="kc-theme-swatch-card" style={{ background: surface }}>
         <span style={{ background: accent }} />

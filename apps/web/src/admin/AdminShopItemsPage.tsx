@@ -16,6 +16,7 @@ import { PageHeading } from '../components/ui/PageHeading';
 import { useToast } from '../components/ui/Toast';
 import type { ShopCategory } from '../cat-house/shop-context';
 import { AdminSlideOverDrawer, AdminStatusBadge } from './admin-ui';
+import { ShopItemScreenPreview } from './ShopItemScreenPreview';
 
 type AdminShopItem = {
   id: string;
@@ -79,12 +80,14 @@ function ImageField({
   onChange,
   onUpload,
   uploading,
+  clearLabel,
 }: {
   label: string;
   value: string;
   onChange: (next: string) => void;
   onUpload: (file: File) => Promise<void>;
   uploading: boolean;
+  clearLabel?: string;
 }) {
   const t = useT();
   const inputId = useId();
@@ -118,6 +121,16 @@ function ImageField({
             onChange={handleFile}
           />
         </label>
+        {clearLabel && value && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => onChange('')}
+          >
+            {clearLabel}
+          </Button>
+        )}
       </div>
       {value && <img src={value} alt="" className="kc-admin-img-thumb" />}
     </div>
@@ -135,6 +148,7 @@ function ShopVisualBox({
 }) {
   if (category === 'THEME') {
     const bg = cfg.background || '#0b1220';
+    const bgImg = (cfg.backgroundImageUrl || '').trim();
     const surface = cfg.surface || '#172638';
     const surfaceMuted = cfg.surfaceMuted || '#1f3147';
     const text = cfg.text || '#f8fafc';
@@ -144,7 +158,12 @@ function ShopVisualBox({
       <div
         className="kc-shop-card__visual"
         style={{
-          background: bg,
+          backgroundColor: bg,
+          backgroundImage: bgImg
+            ? `linear-gradient(rgba(15,23,42,0.28), rgba(15,23,42,0.38)), url("${bgImg.replace(/"/g, '\\"')}")`
+            : undefined,
+          backgroundSize: bgImg ? 'cover' : undefined,
+          backgroundPosition: bgImg ? 'center' : undefined,
           color: text,
           justifyContent: 'space-between',
           alignItems: 'stretch',
@@ -504,7 +523,7 @@ export function AdminShopItemsPage() {
         </Card>
       )}
 
-      {/* Wide Slide-over Drawer: Left Form + Right Live Preview Card */}
+      {/* Wide Slide-over Drawer: Left Centered Screen Preview + Right Form */}
       <AdminSlideOverDrawer
         open={drawerOpen}
         onOpenChange={setDrawerOpen}
@@ -515,7 +534,13 @@ export function AdminShopItemsPage() {
         closeLabel={t('cancel')}
       >
         <div className="kc-shop-drawer-split">
-          {/* Left: Form Inputs */}
+          {/* Left: Centered Screen-Accurate Live Preview */}
+          <ShopItemScreenPreview
+            draft={draft}
+            categoryLabel={categoryLabels[draft.category]}
+          />
+
+          {/* Right: Form Inputs */}
           <form onSubmit={(event) => void handleSubmit(event)}>
             <div className="admin-form-grid">
               <label>
@@ -719,50 +744,60 @@ export function AdminShopItemsPage() {
               )}
 
               {draft.category === 'THEME' && (
-                <div className="admin-form-grid">
-                  <label>
-                    {t('adminShopThemeMode')}
-                    <select
-                      value={draft.config.mode ?? 'light'}
-                      onChange={(event) => setCfg('mode', event.target.value)}
-                    >
-                      <option value="light">Light</option>
-                      <option value="dark">Dark</option>
-                    </select>
-                  </label>
-                  {(
-                    [
-                      ['background', 'adminShopColorBg'],
-                      ['surface', 'adminShopColorSurface'],
-                      ['surfaceMuted', 'adminShopColorSurfaceMuted'],
-                      ['text', 'adminShopColorText'],
-                      ['accent', 'adminShopColorAccent'],
-                      ['accentWarm', 'adminShopColorAccentWarm'],
-                    ] as const
-                  ).map(([field, labelKey]) => (
-                    <label key={field}>
-                      {t(labelKey)}
-                      <div className="kc-color-row">
-                        <input
-                          type="color"
-                          aria-hidden="true"
-                          tabIndex={-1}
-                          value={draft.config[field] || '#F18F4C'}
-                          onChange={(event) =>
-                            setCfg(field, event.target.value)
-                          }
-                        />
-                        <input
-                          type="text"
-                          value={draft.config[field] || ''}
-                          onChange={(event) =>
-                            setCfg(field, event.target.value)
-                          }
-                        />
-                      </div>
+                <>
+                  <div className="admin-form-grid">
+                    <label>
+                      {t('adminShopThemeMode')}
+                      <select
+                        value={draft.config.mode ?? 'light'}
+                        onChange={(event) => setCfg('mode', event.target.value)}
+                      >
+                        <option value="light">Light</option>
+                        <option value="dark">Dark</option>
+                      </select>
                     </label>
-                  ))}
-                </div>
+                    {(
+                      [
+                        ['background', 'adminShopColorBg'],
+                        ['surface', 'adminShopColorSurface'],
+                        ['surfaceMuted', 'adminShopColorSurfaceMuted'],
+                        ['text', 'adminShopColorText'],
+                        ['accent', 'adminShopColorAccent'],
+                        ['accentWarm', 'adminShopColorAccentWarm'],
+                      ] as const
+                    ).map(([field, labelKey]) => (
+                      <label key={field}>
+                        {t(labelKey)}
+                        <div className="kc-color-row">
+                          <input
+                            type="color"
+                            aria-hidden="true"
+                            tabIndex={-1}
+                            value={draft.config[field] || '#F18F4C'}
+                            onChange={(event) =>
+                              setCfg(field, event.target.value)
+                            }
+                          />
+                          <input
+                            type="text"
+                            value={draft.config[field] || ''}
+                            onChange={(event) =>
+                              setCfg(field, event.target.value)
+                            }
+                          />
+                        </div>
+                      </label>
+                    ))}
+                  </div>
+                  <ImageField
+                    label={t('adminShopThemeBgImage')}
+                    value={draft.config.backgroundImageUrl ?? ''}
+                    onChange={(v) => setCfg('backgroundImageUrl', v)}
+                    onUpload={(f) => uploadImage('backgroundImageUrl', f)}
+                    uploading={uploadingField === 'backgroundImageUrl'}
+                    clearLabel={t('adminShopClearBgImage')}
+                  />
+                </>
               )}
             </div>
 
@@ -779,156 +814,6 @@ export function AdminShopItemsPage() {
               </Button>
             </div>
           </form>
-
-          {/* Right: Non-interactive Live Preview Card */}
-          <aside className="kc-shop-live-preview" aria-hidden="true">
-            <span className="kc-shop-live-preview__tag">
-              {t('adminSitePreview')}
-            </span>
-
-            <div
-              className="kc-shop-card"
-              style={{ cursor: 'default', transform: 'none' }}
-            >
-              <div style={{ display: 'grid', gap: '0.65rem' }}>
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: '0.4rem',
-                  }}
-                >
-                  <span className="kc-admin-id-pill">
-                    {categoryLabels[draft.category]}
-                  </span>
-                  <AdminStatusBadge status={draft.active ? 'ON' : 'OFF'} />
-                </div>
-
-                <ShopVisualBox
-                  category={draft.category}
-                  name={draft.name || 'Preview'}
-                  cfg={draft.config}
-                />
-
-                <div>
-                  <div style={{ fontWeight: 800, fontSize: '0.95rem' }}>
-                    {draft.name || t('adminShopDisplayName')}
-                  </div>
-                  <div className="kc-admin-list-sub font-mono-typing">
-                    {draft.key || 'item-key'}
-                  </div>
-                  <p
-                    className="kc-admin-list-sub"
-                    style={{ margin: '0.35rem 0 0' }}
-                  >
-                    {draft.description || t('adminShopShortDesc')}
-                  </p>
-                </div>
-              </div>
-
-              <div
-                style={{
-                  paddingTop: '0.65rem',
-                  borderTop: '1px solid var(--border)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  fontSize: '0.82rem',
-                }}
-              >
-                <strong
-                  style={{
-                    color: '#dc6b51',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '0.3rem',
-                  }}
-                >
-                  <TbFish size={15} />
-                  {draft.price} {t('fish')}
-                </strong>
-                <span className="kc-admin-list-sub font-mono-typing">
-                  #{draft.sortOrder}
-                </span>
-              </div>
-            </div>
-
-            {draft.category === 'THEME' && (
-              <div
-                style={{
-                  borderRadius: '0.75rem',
-                  padding: '0.85rem',
-                  background: draft.config.background || '#0b1220',
-                  color: draft.config.text || '#f8fafc',
-                  border: '1px solid var(--border)',
-                  display: 'grid',
-                  gap: '0.5rem',
-                }}
-              >
-                <div
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    fontSize: '0.72rem',
-                    opacity: 0.85,
-                  }}
-                >
-                  <span>Theme ({draft.config.mode || 'light'})</span>
-                  <span className="font-mono-typing">68 WPM · 98%</span>
-                </div>
-                <div
-                  style={{
-                    background: draft.config.surface || '#172638',
-                    padding: '0.55rem 0.65rem',
-                    borderRadius: '0.5rem',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: '0.4rem',
-                  }}
-                >
-                  <span
-                    className="font-mono-typing"
-                    style={{
-                      background: draft.config.surfaceMuted || '#1f3147',
-                      padding: '0.2rem 0.5rem',
-                      borderRadius: '0.35rem',
-                      fontSize: '0.72rem',
-                    }}
-                  >
-                    print("KeyCat")
-                  </span>
-                  <span style={{ display: 'flex', gap: '0.35rem' }}>
-                    <span
-                      style={{
-                        padding: '0.18rem 0.5rem',
-                        borderRadius: '0.35rem',
-                        fontSize: '0.68rem',
-                        fontWeight: 700,
-                        color: '#fff',
-                        background: draft.config.accent || '#2563eb',
-                      }}
-                    >
-                      Accent
-                    </span>
-                    <span
-                      style={{
-                        padding: '0.18rem 0.5rem',
-                        borderRadius: '0.35rem',
-                        fontSize: '0.68rem',
-                        fontWeight: 700,
-                        color: '#fff',
-                        background: draft.config.accentWarm || '#dc6b51',
-                      }}
-                    >
-                      Warm
-                    </span>
-                  </span>
-                </div>
-              </div>
-            )}
-          </aside>
         </div>
       </AdminSlideOverDrawer>
     </section>

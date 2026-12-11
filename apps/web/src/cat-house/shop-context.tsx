@@ -48,6 +48,8 @@ type ShopContextValue = {
   equippedTappo: ShopItemDto | null;
   equippedPaws: ShopItemDto | null;
   equippedTheme: ShopItemDto | null;
+  activeThemeBackgroundUrl: string;
+  themeMode: 'light' | 'dark';
   refreshShop: () => Promise<void>;
   applyCollection: (next: ShopCollection) => void;
 };
@@ -57,6 +59,8 @@ const ShopContext = createContext<ShopContextValue>({
   equippedTappo: null,
   equippedPaws: null,
   equippedTheme: null,
+  activeThemeBackgroundUrl: '',
+  themeMode: 'light',
   refreshShop: async () => {},
   applyCollection: () => {},
 });
@@ -69,6 +73,19 @@ const CUSTOM_THEME_VARS = [
   '--accent',
   '--accent-warm',
 ] as const;
+
+export function getActiveThemeBackgroundUrl(
+  themeItem: ShopItemDto | null,
+  currentMode: 'light' | 'dark',
+): string {
+  if (!themeItem) return '';
+  const cfg = themeItem.config;
+  const itemMode = cfg.mode === 'dark' ? 'dark' : 'light';
+  if (itemMode !== currentMode) return '';
+  return typeof cfg.backgroundImageUrl === 'string'
+    ? cfg.backgroundImageUrl.trim()
+    : '';
+}
 
 export function applyCustomThemeVars(
   themeItem: ShopItemDto | null,
@@ -159,6 +176,12 @@ export function ShopLoadoutProvider({
     [items, equipped?.themeKey],
   );
 
+  const activeThemeBackgroundUrl = useMemo(
+    () =>
+      signedIn ? getActiveThemeBackgroundUrl(equippedTheme, themeMode) : '',
+    [signedIn, equippedTheme, themeMode],
+  );
+
   useEffect(() => {
     applyCustomThemeVars(signedIn ? equippedTheme : null, themeMode);
   }, [signedIn, equippedTheme, themeMode]);
@@ -169,10 +192,20 @@ export function ShopLoadoutProvider({
       equippedTappo,
       equippedPaws,
       equippedTheme,
+      activeThemeBackgroundUrl,
+      themeMode,
       refreshShop,
       applyCollection: setCollection,
     }),
-    [collection, equippedTappo, equippedPaws, equippedTheme, refreshShop],
+    [
+      collection,
+      equippedTappo,
+      equippedPaws,
+      equippedTheme,
+      activeThemeBackgroundUrl,
+      themeMode,
+      refreshShop,
+    ],
   );
 
   return <ShopContext.Provider value={value}>{children}</ShopContext.Provider>;

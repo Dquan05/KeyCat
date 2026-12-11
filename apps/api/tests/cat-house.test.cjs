@@ -7,6 +7,31 @@ const {
   CatHouseService,
   recordLessonFish,
 } = require('../dist/cat-house/cat-house.service.js');
+const { validateShopConfig } = require('../dist/cat-house/shop-catalog.js');
+
+test('validateShopConfig accepts optional backgroundImageUrl for THEME', () => {
+  const withoutBg = validateShopConfig('THEME', {
+    mode: 'dark',
+    background: '#0b1220',
+    backgroundImageUrl: '   ',
+  });
+  assert.equal('backgroundImageUrl' in withoutBg, false);
+
+  const withBg = validateShopConfig('THEME', {
+    mode: 'light',
+    backgroundImageUrl: ' /api/v1/uploads/shop/bg-forest.webp ',
+  });
+  assert.equal(withBg.backgroundImageUrl, '/api/v1/uploads/shop/bg-forest.webp');
+
+  assert.throws(
+    () =>
+      validateShopConfig('THEME', {
+        mode: 'light',
+        backgroundImageUrl: 'javascript:alert(1)',
+      }),
+    (err) => err?.getResponse?.().code === 'VALIDATION_ERROR',
+  );
+});
 
 test('duplicate completion leaves the existing wallet untouched', async () => {
   const awarded = await recordLessonFish(
