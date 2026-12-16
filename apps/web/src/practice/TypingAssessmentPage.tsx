@@ -1,4 +1,3 @@
-import { PageHeading } from '../components/ui/PageHeading';
 import { useContext, useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { LocaleContext, useT } from '../Locale';
@@ -17,9 +16,11 @@ import {
 function AssessmentMetrics({
   title,
   result,
+  best,
 }: {
   title: string;
   result: AssessmentResult;
+  best: AssessmentResult | null;
 }) {
   const t = useT();
   const language = useContext(LocaleContext);
@@ -29,21 +30,31 @@ function AssessmentMetrics({
     timeStyle: 'short',
   });
   return (
-    <Card as="section" className="assessment-metrics">
-      <h2>{title}</h2>
-      <p>
+    <Card as="section" className="typing-check-card assessment-metrics">
+      <div className="typing-check-card-heading">
+        <h2>{title}</h2>
         <time dateTime={result.completedAt}>
           {date.format(new Date(result.completedAt))}
         </time>
-      </p>
-      <dl className="result-grid">
+      </div>
+      <dl className="typing-assessment-metrics">
         <div>
           <dt>WPM</dt>
           <dd>{number.format(result.effectiveWpm)}</dd>
+          {best && (
+            <dd className="typing-assessment-best">
+              {t('assessmentBest')} · {number.format(best.effectiveWpm)} WPM
+            </dd>
+          )}
         </div>
         <div>
           <dt>{t('firstAccuracy')}</dt>
           <dd>{number.format(result.firstTryAccuracy)}%</dd>
+          {best && (
+            <dd className="typing-assessment-best">
+              {t('assessmentBest')} · {number.format(best.firstTryAccuracy)}%
+            </dd>
+          )}
         </div>
         <div>
           <dt>{t('duration')}</dt>
@@ -69,6 +80,14 @@ export function TypingAssessmentPage({ account }: { account: Account }) {
   const [reload, setReload] = useState(0);
   const [starting, setStarting] = useState(false);
   const supported = deviceSupported();
+  const weakKeys = (profile?.latest?.keyErrors ?? [])
+    .filter(({ mistakes }) => mistakes > 0)
+    .sort(
+      (a, b) =>
+        b.mistakes / b.attempts - a.mistakes / a.attempts ||
+        b.mistakes - a.mistakes,
+    )
+    .slice(0, 6);
 
   useEffect(() => {
     let active = true;
@@ -99,11 +118,10 @@ export function TypingAssessmentPage({ account }: { account: Account }) {
   }
 
   return (
-    <section className="page narrow">
-      <PageHeading
-        title={t('assessmentTitle')}
-        description={t('assessmentDescription')}
-      />
+    <section
+      className="typing-assessment-panel"
+      aria-label={t('typingCheckAssessment')}
+    >
       {state?.assessmentVersionChanged === true && (
         <p className="notice" role="status">
           {t('assessmentVersionChanged')}
@@ -114,8 +132,6 @@ export function TypingAssessmentPage({ account }: { account: Account }) {
           {t('expiredAttempt')}
         </p>
       )}
-      {!supported && <p className="notice">{t('unsupported')}</p>}
-      {!account.emailVerified && <p className="notice">{t('verifyToStart')}</p>}
       {startError && (
         <p className="notice notice-error" role="alert">
           {startError}
@@ -136,30 +152,31 @@ export function TypingAssessmentPage({ account }: { account: Account }) {
         </div>
       ) : profile ? (
         <>
-          <div className="actions">
-            <Button
-              type="button"
-              onClick={() => void start()}
-              disabled={!supported || !account.emailVerified || starting}
-            >
-              {starting ? t('loading') : t('assessmentStart')}
-            </Button>
-          </div>
-          {profile.latest ? (
+          {profile.latest && (
             <AssessmentMetrics
               title={t(
                 profile.best ? 'assessmentLatest' : 'assessmentLatestBest',
               )}
               result={profile.latest}
+              best={profile.best}
             />
-          ) : (
-            <p>{t('assessmentEmpty')}</p>
           )}
-          {profile.best && (
-            <AssessmentMetrics
-              title={t('assessmentBest')}
-              result={profile.best}
-            />
+          {weakKeys.length > 0 && (
+            <Card as="section" className="typing-check-card">
+              <div className="typing-check-card-heading">
+                <h2>{t('assessmentWeakKeys')}</h2>
+              </div>
+              <ul className="typing-weak-keys">
+                {weakKeys.map(({ key, attempts, mistakes }) => (
+                  <li key={key}>
+                    <kbd>{key}</kbd>
+                    <span>
+                      {mistakes}/{attempts} {t('assessmentMistakes')}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </Card>
           )}
           {profile.analysisAvailable && profile.latest && (
             <AssessmentAdvice
@@ -167,6 +184,27 @@ export function TypingAssessmentPage({ account }: { account: Account }) {
               locale={locale}
             />
           )}
+          <Card className="typing-check-card typing-assessment-start">
+            {!profile.latest && <p>{t('assessmentDescription')}</p>}
+            {!supported && <p className="notice">{t('unsupported')}</p>}
+            {!account.emailVerified && (
+              <p className="notice">{t('verifyToStart')}</p>
+            )}
+            <Button
+              type="button"
+              variant="accent"
+              onClick={() => void start()}
+              disabled={!supported || !account.emailVerified || starting}
+            >
+              {t(
+                starting
+                  ? 'loading'
+                  : profile.latest
+                    ? 'assessmentRetake'
+                    : 'assessmentStart',
+              )}
+            </Button>
+          </Card>
         </>
       ) : (
         <p role="status">{t('loading')}</p>

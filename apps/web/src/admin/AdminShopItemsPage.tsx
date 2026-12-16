@@ -26,6 +26,7 @@ type AdminShopItem = {
   description: string;
   price: number;
   active: boolean;
+  requiresPro?: boolean;
   sortOrder: number;
   config: Record<string, unknown>;
   updatedAt: string;
@@ -40,6 +41,7 @@ type FormDraft = {
   price: number;
   sortOrder: number;
   active: boolean;
+  requiresPro: boolean;
   config: Record<string, string>;
 };
 
@@ -63,6 +65,7 @@ const EMPTY_DRAFT = (category: ShopCategory = 'AVATAR'): FormDraft => ({
   price: 20,
   sortOrder: 50,
   active: true,
+  requiresPro: false,
   config: category === 'THEME' ? { ...DEFAULT_THEME_CONFIG } : {},
 });
 
@@ -319,6 +322,7 @@ export function AdminShopItemsPage() {
       price: item.price,
       sortOrder: item.sortOrder,
       active: item.active,
+      requiresPro: item.requiresPro ?? false,
       config: toStringConfig(item.config),
     });
     setDrawerOpen(true);
@@ -334,15 +338,11 @@ export function AdminShopItemsPage() {
   async function uploadImage(field: string, file: File) {
     setUploadingField(field);
     try {
-      const dataUrl = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result));
-        reader.onerror = () => reject(new Error('Could not read file'));
-        reader.readAsDataURL(file);
-      });
+      const body = new FormData();
+      body.set('file', file);
       const { data } = await apiRequest<{ url: string }>(
         '/admin/shop-items/upload',
-        { method: 'POST', body: { dataUrl } },
+        { method: 'POST', body },
       );
       setCfg(field, data.url);
       toast.show({
@@ -369,6 +369,7 @@ export function AdminShopItemsPage() {
         price: Number(draft.price),
         sortOrder: Number(draft.sortOrder),
         active: draft.active,
+        requiresPro: draft.requiresPro,
         config: draft.config,
       };
       if (draft.id) {
@@ -647,6 +648,11 @@ export function AdminShopItemsPage() {
                 }
               />
               <span>{t('adminShopShowInStore')}</span>
+            </label>
+            <label className="kc-admin-checkbox-row">
+              <input type="checkbox" checked={draft.requiresPro}
+                onChange={(event) => setDraft((current) => ({ ...current, requiresPro: event.target.checked }))} />
+              <span>{t('adminShopRequiresPro')}</span>
             </label>
 
             <div className="kc-drawer-section">

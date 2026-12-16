@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { page, requireUuid } from '../catalog/catalog.service';
 import { Prisma } from '../generated/prisma/client';
+import { searchTerm, searchMatch } from '../persistence/search';
 import { PrismaService } from '../persistence/prisma.service';
 import {
   invalidTemplate,
@@ -16,8 +17,7 @@ const catalog = Prisma.sql`
   SELECT template.id, template.creator_id AS "creatorId", template.type::text AS type,
     review.title, author.username AS author, version.id AS "contentVersionId",
     target.id AS "targetId", version.published_at AS "publishedAt", version.content_text AS text,
-    version.config_json AS config, version.source_name AS "sourceName", version.license, version.attribution,
-    counts.started, counts.completed, counts.contributors
+    version.config_json AS config, version.source_name AS "sourceName", version.license, version.attribution
   FROM custom_templates template
   JOIN users author ON author.id = template.creator_id
   JOIN practice_targets target ON target.custom_template_id = template.id
@@ -27,16 +27,19 @@ const catalog = Prisma.sql`
     WHERE target_id = target.id AND content_version_id = version.id AND status = 'APPROVED'
     ORDER BY reviewed_at DESC, id DESC LIMIT 1
   ) review ON true
+  WHERE template.visibility = 'PUBLIC' AND template.status NOT IN ('ARCHIVED', 'HIDDEN') AND version.published_at IS NOT NULL
+    AND author.status = 'ACTIVE' AND author.deleted_at IS NULL
+`;
+
+const playCounts = Prisma.sql`
   CROSS JOIN LATERAL (
     SELECT count(*) FILTER (WHERE event_type = 'STARTED') AS started,
       count(*) FILTER (WHERE event_type = 'COMPLETED') AS completed,
-      count(DISTINCT event.user_id) FILTER (WHERE event_type = 'COMPLETED' AND event.user_id <> template.creator_id) AS contributors
+      count(DISTINCT event.user_id) FILTER (WHERE event_type = 'COMPLETED' AND event.user_id <> entry."creatorId") AS contributors
     FROM template_play_events event
     JOIN users player ON player.id = event.user_id AND player.status <> 'DELETED' AND player.deleted_at IS NULL
-    WHERE event.template_id = template.id
+    WHERE event.template_id = entry.id
   ) counts
-  WHERE template.visibility = 'PUBLIC' AND template.status NOT IN ('ARCHIVED', 'HIDDEN') AND version.published_at IS NOT NULL
-    AND author.status <> 'DELETED' AND author.deleted_at IS NULL
 `;
 
 type PublishedTemplate = {
@@ -88,11 +91,10 @@ export class ExploreService {
       ['type', 'query', 'sort', 'cursor', 'limit'],
       'explore',
     );
-    const term = (query.query ?? '').trim();
+    const term = searchTerm(query.query);
     if (
       (query.type !== undefined &&
         !['TEXT', 'GAME_CONTENT'].includes(query.type)) ||
-      term.length > 100 ||
       (query.sort !== undefined &&
         !['newest', 'oldest', 'popular'].includes(query.sort))
     )
@@ -100,31 +102,43 @@ export class ExploreService {
         code: 'INVALID_FILTER',
         message: 'Invalid Explore filter',
       });
-    const order =
-      query.sort === 'oldest'
-        ? Prisma.sql`"publishedAt" ASC, id ASC`
-        : query.sort === 'popular'
-          ? Prisma.sql`completed DESC, "publishedAt" DESC, id DESC`
-          : Prisma.sql`"publishedAt" DESC, id DESC`;
+    const popular = query.sort === 'popular';
+    const oldest = query.sort === 'oldest';
+    const order = oldest
+      ? Prisma.sql`"publishedAt" ASC, id ASC`
+      : popular
+        ? Prisma.sql`completed DESC, "publishedAt" DESC, id DESC`
+        : Prisma.sql`"publishedAt" DESC, id DESC`;
+    const keyset = popular
+      ? Prisma.sql`(entry.completed, entry."publishedAt", entry.id) < (anchor.completed, anchor."publishedAt", anchor.id)`
+      : oldest
+        ? Prisma.sql`(entry."publishedAt", entry.id) > (anchor."publishedAt", anchor.id)`
+        : Prisma.sql`(entry."publishedAt", entry.id) < (anchor."publishedAt", anchor.id)`;
     const cursor = pagination.cursor ?? null;
     const rows = await this.db.$queryRaw<
       Array<PublishedTemplate | { id: null; missingCursor: boolean }>
     >`
-      WITH published AS (${catalog}), ordered AS (
-        SELECT id, title, type, author, "publishedAt", started, completed, contributors,
-          row_number() OVER (ORDER BY ${order}) AS position
-        FROM published
-        WHERE (${query.type ?? null}::text IS NULL OR type = ${query.type ?? null})
-          AND (strpos(lower(title), lower(${term})) > 0 OR strpos(lower(author), lower(${term})) > 0)
-      ), anchor AS (SELECT position FROM ordered WHERE id = ${cursor}::uuid)
-      SELECT rows.*, (${cursor}::uuid IS NOT NULL AND anchor.position IS NULL) AS "missingCursor"
+      WITH filtered AS MATERIALIZED (
+        ${catalog}
+          ${query.type ? Prisma.sql`AND template.type::text = ${query.type}` : Prisma.empty}
+          ${term ? Prisma.sql`AND (${searchMatch(Prisma.sql`review.title`, term)} OR ${searchMatch(Prisma.sql`author.username`, term)})` : Prisma.empty}
+      ), candidates AS ${popular ? Prisma.sql`MATERIALIZED` : Prisma.empty} (
+        SELECT entry.* ${popular ? Prisma.sql`, counts.*` : Prisma.empty}
+        FROM filtered entry ${popular ? playCounts : Prisma.empty}
+      ), anchor AS (SELECT * FROM candidates WHERE id = ${cursor}::uuid)
+      SELECT entry.*, ${popular ? Prisma.empty : Prisma.sql`counts.*,`}
+        (${cursor}::uuid IS NOT NULL AND anchor.id IS NULL) AS "missingCursor"
       FROM (SELECT 1) input LEFT JOIN anchor ON true
       LEFT JOIN LATERAL (
-        SELECT * FROM ordered
-        WHERE (${cursor}::uuid IS NULL OR position > anchor.position)
-        ORDER BY position LIMIT ${pagination.limit + 1}
-      ) rows ON true
-      ORDER BY rows.position
+        SELECT entry.* FROM candidates entry
+        WHERE (${cursor}::uuid IS NULL OR ${keyset})
+        ORDER BY ${order} LIMIT ${pagination.limit + 1}
+      ) entry ON true
+      ${popular ? Prisma.empty : Prisma.sql`LEFT JOIN LATERAL (
+        SELECT counts.* FROM (SELECT 1) input ${playCounts}
+        WHERE entry.id IS NOT NULL
+      ) counts ON true`}
+      ORDER BY ${popular ? Prisma.sql`entry.completed DESC, entry."publishedAt" DESC, entry.id DESC` : oldest ? Prisma.sql`entry."publishedAt" ASC, entry.id ASC` : Prisma.sql`entry."publishedAt" DESC, entry.id DESC`}
     `;
     if (rows[0]?.id === null && rows[0].missingCursor)
       throw new BadRequestException({
@@ -150,7 +164,11 @@ export class ExploreService {
     requireUuid(id);
     const [row] = await this.db.$queryRaw<
       PublishedTemplate[]
-    >`${catalog} AND template.id = ${id}::uuid`;
+    >`
+      SELECT entry.*, counts.*
+      FROM (${catalog} AND template.id = ${id}::uuid) entry
+      ${playCounts}
+    `;
     if (!row) throw unavailable();
     return {
       ...metadata(row),
@@ -196,7 +214,7 @@ export class ExploreService {
         JOIN users author ON author.id = template.creator_id
         WHERE template.id = ${id}::uuid AND template.visibility = 'PUBLIC' AND template.status NOT IN ('HIDDEN', 'ARCHIVED')
           AND target.published_template_version_id IS NOT NULL
-          AND author.status <> 'DELETED' AND author.deleted_at IS NULL
+          AND author.status = 'ACTIVE' AND author.deleted_at IS NULL
       `;
       if (!row) throw unavailable();
       if (

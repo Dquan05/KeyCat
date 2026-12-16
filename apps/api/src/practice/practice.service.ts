@@ -30,7 +30,7 @@ import {
 } from '../persistence/prisma.service';
 import { requireUuid } from '../catalog/catalog.service';
 import { ProgressService } from '../progress/progress.service';
-import { recordLessonFish } from '../cat-house/cat-house.service';
+import { recordDailyFish, recordLessonFish, recordSpeedRecordFish } from '../cat-house/cat-house.service';
 import { approvedSpeedConfig } from '../speed/speed.service';
 import { templateContent } from '../templates/templates.validation';
 import {
@@ -341,7 +341,7 @@ export class PracticeService implements OnModuleInit, OnModuleDestroy {
           if (
             !published?.publishedTemplateVersionId ||
             published.customTemplate?.visibility !== 'PUBLIC' ||
-            published.customTemplate.creator.status === 'DELETED' ||
+            published.customTemplate.creator.status !== 'ACTIVE' ||
             published.customTemplate.creator.deletedAt
           )
             throw error(404, 'CONTENT_UNPUBLISHED', 'Template unavailable');
@@ -1100,6 +1100,12 @@ export class PracticeService implements OnModuleInit, OnModuleDestroy {
                       attemptId,
                     )
                   : 0;
+              const dailyFishEarned = attempt.mode === 'LESSON' && calculated.durationMs > 0 && calculated.scoredCorrectCount > 0
+                ? await recordDailyFish(tx, principal.userId, now)
+                : 0;
+              const speedRecordFishEarned = eligible && comparisonGroup
+                ? await recordSpeedRecordFish(tx, principal.userId, comparisonGroup, calculated.effectiveWpm, now)
+                : 0;
               await tx.practiceAttempt.update({
                 where: { id: attemptId },
                 data: { status: 'COMPLETED', endedAt: now },
@@ -1121,6 +1127,8 @@ export class PracticeService implements OnModuleInit, OnModuleDestroy {
                   metricJson: {
                     hadPause: calculated.hadPause,
                     ...(fishEarned ? { fishEarned } : {}),
+                    ...(dailyFishEarned ? { dailyFishEarned } : {}),
+                    ...(speedRecordFishEarned ? { speedRecordFishEarned } : {}),
                     ...(comparisonGroup ? { comparisonGroup } : {}),
                   },
                   scoringVersion: attempt.scoringVersion,
@@ -1156,6 +1164,7 @@ export class PracticeService implements OnModuleInit, OnModuleDestroy {
                   calculated.effectiveWpm,
                   lessonScore.passed!,
                   now,
+                  eligible ? calculated.durationMs : undefined,
                 );
               }
               const keyStats = new Map<
@@ -1175,9 +1184,13 @@ export class PracticeService implements OnModuleInit, OnModuleDestroy {
                 count.mistakes += Number(!first);
                 keyStats.set(label, count);
               });
-              for (const [keyLabel, count] of keyStats)
-                await tx.practiceKeyStat.create({
-                  data: { attemptId, keyLabel, ...count },
+              if (keyStats.size)
+                await tx.practiceKeyStat.createMany({
+                  data: Array.from(keyStats, ([keyLabel, count]) => ({
+                    attemptId,
+                    keyLabel,
+                    ...count,
+                  })),
                 });
               data = {
                 attemptId,
@@ -1195,6 +1208,8 @@ export class PracticeService implements OnModuleInit, OnModuleDestroy {
                   durationMs: calculated.durationMs,
                   scoringVersion: attempt.scoringVersion,
                   ...(fishEarned ? { fishEarned } : {}),
+                  ...(dailyFishEarned ? { dailyFishEarned } : {}),
+                  ...(speedRecordFishEarned ? { speedRecordFishEarned } : {}),
                   ...(comparisonGroup ? { comparisonGroup } : {}),
                 },
               };
@@ -1261,6 +1276,10 @@ export class PracticeService implements OnModuleInit, OnModuleDestroy {
       typeof metric.fishEarned === 'number'
         ? metric.fishEarned
         : 0;
+    const bonuses = attempt.userId === principal.userId && object(metric) ? {
+      ...(typeof metric.dailyFishEarned === 'number' ? { dailyFishEarned: metric.dailyFishEarned } : {}),
+      ...(typeof metric.speedRecordFishEarned === 'number' ? { speedRecordFishEarned: metric.speedRecordFishEarned } : {}),
+    } : {};
     return {
       attemptId: attempt.id,
       targetId: attempt.targetId,
@@ -1283,6 +1302,7 @@ export class PracticeService implements OnModuleInit, OnModuleDestroy {
             durationMs: Number(attempt.result.durationMs ?? 0),
             scoringVersion: attempt.result.scoringVersion,
             ...(fishEarned ? { fishEarned } : {}),
+            ...bonuses,
           }
         : null,
       partial:

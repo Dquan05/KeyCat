@@ -1,6 +1,11 @@
 import * as Dialog from '@radix-ui/react-dialog';
-import type { ReactNode } from 'react';
-import { TbInbox, TbX } from 'react-icons/tb';
+import {
+  useId,
+  type ComponentProps,
+  type ReactElement,
+  type ReactNode,
+} from 'react';
+import { TbChevronRight, TbInbox, TbX } from 'react-icons/tb';
 import { Card } from '../components/ui/Card';
 
 type StatusTone = 'success' | 'warning' | 'danger' | 'neutral';
@@ -76,6 +81,139 @@ export function formatAdminDate(value: unknown, locale: string): string {
   }).format(date);
 }
 
+export function AdminPageToolbar({
+  title,
+  children,
+  actions,
+}: {
+  title: string;
+  children?: ReactNode;
+  actions?: ReactNode;
+}) {
+  return (
+    <div className="kc-admin-toolbar kc-admin-toolbar--page">
+      <div className="kc-admin-toolbar__group">
+        <h1 className="kc-admin-toolbar__title">{title}</h1>
+        {children}
+      </div>
+      {actions}
+    </div>
+  );
+}
+
+export function AdminCollapsibleSection({
+  title,
+  badge,
+  count,
+  open,
+  onToggle,
+  actions,
+  children,
+}: {
+  title: string;
+  badge: ReactNode;
+  count: number;
+  open: boolean;
+  onToggle: () => void;
+  actions?: ReactNode;
+  children: ReactNode;
+}) {
+  const id = useId();
+  const headingId = `${id}-heading`;
+  const contentId = `${id}-content`;
+  return (
+    <section className="kc-chapter-card" aria-labelledby={headingId}>
+      <div className="kc-chapter-card__head">
+        <h2 id={headingId} className="kc-chapter-card__title">
+          <button
+            type="button"
+            className="kc-chapter-toggle"
+            aria-expanded={open}
+            aria-controls={contentId}
+            onClick={onToggle}
+          >
+            <span className="kc-chapter-toggle__chevron">
+              <TbChevronRight size={15} aria-hidden="true" />
+            </span>
+            <span className="kc-chapter-badge font-mono-typing">{badge}</span>
+            <span>{title}</span>
+            <span className="kc-admin-list-sub">({count})</span>
+          </button>
+        </h2>
+        {actions && <div className="kc-chapter-card__actions">{actions}</div>}
+      </div>
+      <div
+        id={contentId}
+        className="kc-chapter-card__content"
+        data-open={open}
+        aria-hidden={!open}
+        inert={!open}
+      >
+        <div>{children}</div>
+      </div>
+    </section>
+  );
+}
+
+export function AdminDataTable({
+  className,
+  ...props
+}: ComponentProps<'table'>) {
+  return (
+    <div className="kc-admin-table-wrap">
+      <table
+        className={className ? `kc-admin-table ${className}` : 'kc-admin-table'}
+        {...props}
+      />
+    </div>
+  );
+}
+
+export function AdminEditableRow({
+  onEdit,
+  children,
+}: {
+  onEdit: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <tr
+      className="is-clickable"
+      onClick={(event) => {
+        const target = event.target;
+        if (
+          !(target instanceof Element) ||
+          !event.currentTarget.contains(target) ||
+          target.closest(
+            'button, a, input, select, textarea, label, [role="button"]',
+          )
+        )
+          return;
+        onEdit();
+      }}
+    >
+      {children}
+    </tr>
+  );
+}
+
+export function AdminDialogFooter({ children }: { children: ReactNode }) {
+  return <div className="kc-admin-modal-footer">{children}</div>;
+}
+
+export function AdminTableEditAction({
+  label,
+  ...props
+}: Omit<ComponentProps<'button'>, 'children' | 'type' | 'className'> & {
+  label: string;
+}) {
+  return (
+    <button {...props} type="button" className="kc-admin-table__action">
+      {label} <span aria-hidden="true">→</span>
+    </button>
+  );
+}
+
 export function AdminFormModal({
   open,
   onOpenChange,
@@ -84,6 +222,8 @@ export function AdminFormModal({
   badge,
   wide = false,
   closeLabel = 'Đóng',
+  onCloseAutoFocus,
+  trigger,
   children,
 }: {
   open: boolean;
@@ -93,15 +233,19 @@ export function AdminFormModal({
   badge?: ReactNode;
   wide?: boolean;
   closeLabel?: string;
+  onCloseAutoFocus?: ComponentProps<typeof Dialog.Content>['onCloseAutoFocus'];
+  trigger?: ReactElement;
   children: ReactNode;
 }) {
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
+      {trigger && <Dialog.Trigger asChild>{trigger}</Dialog.Trigger>}
       <Dialog.Portal>
         <Dialog.Overlay className="kc-admin-overlay" />
         <Dialog.Content
           className={`kc-admin-modal${wide ? ' kc-admin-modal--wide' : ''}`}
           aria-describedby={undefined}
+          onCloseAutoFocus={onCloseAutoFocus}
         >
           <div className="kc-admin-dialog-header">
             <div className="kc-admin-dialog-heading">
@@ -141,6 +285,8 @@ export function AdminSlideOverDrawer({
   badge,
   wide = false,
   closeLabel = 'Đóng',
+  trigger,
+  footer,
   children,
 }: {
   open: boolean;
@@ -150,10 +296,13 @@ export function AdminSlideOverDrawer({
   badge?: ReactNode;
   wide?: boolean;
   closeLabel?: string;
+  trigger?: ReactElement;
+  footer?: ReactNode;
   children: ReactNode;
 }) {
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
+      {trigger && <Dialog.Trigger asChild>{trigger}</Dialog.Trigger>}
       <Dialog.Portal>
         <Dialog.Overlay className="kc-admin-overlay" />
         <Dialog.Content
@@ -184,6 +333,7 @@ export function AdminSlideOverDrawer({
             </Dialog.Close>
           </div>
           <div className="kc-admin-drawer-body">{children}</div>
+          {footer && <div className="kc-admin-drawer-footer">{footer}</div>}
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>

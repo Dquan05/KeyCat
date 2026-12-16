@@ -1,11 +1,14 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Inject,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import type { Prisma } from '../generated/prisma/client';
+import { requireMediaAssets } from '../media/media-paths';
+import { activityDayKey } from '../persistence/activity-day';
 import { PrismaService } from '../persistence/prisma.service';
 import {
   DEFAULT_SHOP_ITEMS,
@@ -23,7 +26,7 @@ export async function recordLessonFish(
   attemptId: string,
 ) {
   const { count } = await tx.fishEntry.createMany({
-    data: { userId, lessonId, attemptId, delta: firstLessonPassReward },
+    data: { userId, lessonId, attemptId, delta: firstLessonPassReward, entryType: 'LESSON_PASS', referenceId: lessonId },
     skipDuplicates: true,
   });
   if (count === 0) return 0;
@@ -33,6 +36,68 @@ export async function recordLessonFish(
     update: { balance: { increment: firstLessonPassReward } },
   });
   return firstLessonPassReward;
+}
+
+export { activityDayKey } from '../persistence/activity-day';
+
+export async function recordRaceFish(tx: Prisma.TransactionClient, userId: string, now: Date) {
+  const delta = 2;
+  const { count } = await tx.fishEntry.createMany({
+    data: { userId, delta, entryType: 'DUEL_COMPLETION', referenceId: activityDayKey(now) },
+    skipDuplicates: true,
+  });
+  if (count) {
+    await tx.fishWallet.upsert({
+      where: { userId }, create: { userId, balance: delta }, update: { balance: { increment: delta } },
+    });
+  }
+  return count ? delta : 0;
+}
+
+export async function recordDailyFish(tx: Prisma.TransactionClient, userId: string, now: Date) {
+  const yesterday = activityDayKey(new Date(now.getTime() - 86_400_000));
+  const previous = await tx.fishEntry.findUnique({
+    where: { userId_entryType_referenceId: { userId, entryType: 'DAILY_STREAK', referenceId: yesterday } },
+    select: { delta: true },
+  });
+  const delta = Math.min(7, (previous?.delta ?? 1) + 1);
+  const { count } = await tx.fishEntry.createMany({
+    data: { userId, delta, entryType: 'DAILY_STREAK', referenceId: activityDayKey(now) },
+    skipDuplicates: true,
+  });
+  if (count) {
+    await tx.fishWallet.upsert({
+      where: { userId }, create: { userId, balance: delta }, update: { balance: { increment: delta } },
+    });
+  }
+  return count ? delta : 0;
+}
+
+export async function recordSpeedRecordFish(
+  tx: Prisma.TransactionClient,
+  userId: string,
+  comparisonGroup: string,
+  wpm: number,
+  now: Date,
+) {
+  const [{ best }] = await tx.$queryRaw<{ best: number | null }[]>`
+    SELECT max(result.effective_wpm)::float8 AS best
+    FROM practice_results result JOIN practice_attempts attempt ON attempt.id = result.attempt_id
+    WHERE attempt.user_id = ${userId}::uuid AND attempt.mode IN ('SPEED_TIME', 'SPEED_WORDS')
+      AND result.verified AND result.eligible_for_ranking
+      AND result.metric_json->>'comparisonGroup' = ${comparisonGroup}`;
+  // Establish a baseline first. Pay at most once per day when a record improves.
+  if (best === null || wpm <= best) return 0;
+  const delta = 3;
+  const { count } = await tx.fishEntry.createMany({
+    data: { userId, delta, entryType: 'SPEED_RECORD', referenceId: activityDayKey(now) },
+    skipDuplicates: true,
+  });
+  if (count) {
+    await tx.fishWallet.upsert({ where: { userId }, create: { userId, balance: delta },
+      update: { balance: { increment: delta } } });
+  }
+  return count ? delta : 0;
 }
 
 async function ensureDefaultShopItems(tx: Prisma.TransactionClient) {
@@ -61,31 +126,48 @@ function readPrefs(raw: unknown): Record<string, unknown> {
 
 async function collection(tx: Prisma.TransactionClient, userId: string) {
   await ensureDefaultShopItems(tx);
-  const [user, wallet, settings, purchases, dbItems] = await Promise.all([
-    tx.user.findUnique({
-      where: { id: userId },
-      select: { avatarUrl: true },
-    }),
-    tx.fishWallet.findUnique({
-      where: { userId },
-      select: { balance: true },
-    }),
-    tx.userSettings.findUnique({
-      where: { userId },
-      select: { prefsJson: true, themeKey: true },
-    }),
-    tx.fishEntry.findMany({
-      where: { userId, avatarKey: { not: null } },
-      select: { avatarKey: true },
-    }),
-    tx.shopItem.findMany({
-      where: { active: true },
-      orderBy: [{ category: 'asc' }, { sortOrder: 'asc' }, { createdAt: 'asc' }],
-    }),
-  ]);
+  const [user, wallet, settings, purchases, dbItems, scoreAgg] =
+    await Promise.all([
+      tx.user.findUnique({
+        where: { id: userId },
+        select: { avatarUrl: true, proUntil: true, onlineStreak: true },
+      }),
+      tx.fishWallet.findUnique({
+        where: { userId },
+        select: { balance: true },
+      }),
+      tx.userSettings.findUnique({
+        where: { userId },
+        select: { prefsJson: true, themeKey: true },
+      }),
+      tx.fishEntry.findMany({
+        where: { userId, avatarKey: { not: null } },
+        select: { avatarKey: true },
+      }),
+      tx.shopItem.findMany({
+        where: { active: true },
+        orderBy: [
+          { category: 'asc' },
+          { sortOrder: 'asc' },
+          { createdAt: 'asc' },
+        ],
+      }),
+      tx.lessonProgress.aggregate({
+        where: {
+          userId,
+          lesson: {
+            status: 'PUBLISHED',
+            isActive: true,
+            course: { status: 'PUBLISHED' },
+          },
+        },
+        _sum: { bestScore: true, bestStars: true },
+      }),
+    ]);
   if (!user) throw new NotFoundException();
 
   const owned = new Set(purchases.map((entry) => entry.avatarKey));
+  const proActive = user.proUntil !== null && user.proUntil > new Date();
   const prefs = readPrefs(settings?.prefsJson);
 
   const items = dbItems.map((item) => ({
@@ -97,6 +179,7 @@ async function collection(tx: Prisma.TransactionClient, userId: string) {
     price: item.price,
     config: readPrefs(item.configJson),
     owned: item.price === 0 || owned.has(item.key),
+    proLocked: item.requiresPro && !proActive && !owned.has(item.key),
   }));
 
   const avatars = items
@@ -115,6 +198,9 @@ async function collection(tx: Prisma.TransactionClient, userId: string) {
 
   return {
     balance: wallet?.balance ?? 0,
+    totalScore: scoreAgg._sum.bestScore ?? 0,
+    totalStars: scoreAgg._sum.bestStars ?? 0,
+    onlineStreak: user.onlineStreak,
     avatarUrl,
     avatars,
     items,
@@ -179,6 +265,11 @@ export class CatHouseService {
         select: { id: true },
       });
       if (purchase) return collection(tx, userId);
+      if (item.requiresPro) {
+        const user = await tx.user.findUnique({ where: { id: userId }, select: { proUntil: true } });
+        if (!user?.proUntil || user.proUntil <= new Date())
+          throw new ForbiddenException({ code: 'PRO_REQUIRED', message: 'KeyCat Pro is required to unlock this item' });
+      }
 
       if (!wallet || wallet.balance < item.price) {
         throw new BadRequestException({
@@ -192,7 +283,7 @@ export class CatHouseService {
         data: { balance: { decrement: item.price } },
       });
       await tx.fishEntry.create({
-        data: { userId, avatarKey: item.key, delta: -item.price },
+        data: { userId, avatarKey: item.key, delta: -item.price, entryType: 'SHOP_REDEEM', referenceId: item.key },
       });
       return collection(tx, userId);
     });
@@ -240,6 +331,7 @@ export class CatHouseService {
       if (category === 'AVATAR') {
         const imageUrl =
           typeof config.imageUrl === 'string' ? config.imageUrl : '';
+        await requireMediaAssets(tx, [imageUrl]);
         await tx.user.update({
           where: { id: userId },
           data: { avatarUrl: imageUrl || null },
@@ -308,6 +400,7 @@ export class CatHouseService {
         description: row.description ?? '',
         price: row.price,
         active: row.active,
+        requiresPro: row.requiresPro,
         sortOrder: row.sortOrder,
         config: readPrefs(row.configJson),
         updatedAt: row.updatedAt.toISOString(),
@@ -353,6 +446,9 @@ export class CatHouseService {
       ? Number(body.sortOrder)
       : 50;
     const active = body.active !== false;
+    const requiresPro = body.requiresPro === true;
+    if (requiresPro && !price)
+      throw new BadRequestException('Pro items must have a price in Fish');
     const config = validateShopConfig(category, body.config);
 
     return this.prisma.$transaction(async (tx) => {
@@ -364,6 +460,7 @@ export class CatHouseService {
           message: 'Shop item key already exists',
         });
       }
+      await requireMediaAssets(tx, Object.values(config));
       const created = await tx.shopItem.create({
         data: {
           key,
@@ -372,6 +469,7 @@ export class CatHouseService {
           description: description || null,
           price,
           active,
+          requiresPro,
           sortOrder,
           configJson: config as Prisma.InputJsonValue,
         },
@@ -400,6 +498,7 @@ export class CatHouseService {
         description: created.description ?? '',
         price: created.price,
         active: created.active,
+        requiresPro: created.requiresPro,
         sortOrder: created.sortOrder,
         config: readPrefs(created.configJson),
         updatedAt: created.updatedAt.toISOString(),
@@ -449,14 +548,19 @@ export class CatHouseService {
       if (body.active !== undefined) {
         data.active = Boolean(body.active);
       }
+      if (body.requiresPro !== undefined) {
+        if (typeof body.requiresPro !== 'boolean') throw new BadRequestException('requiresPro must be a boolean');
+        data.requiresPro = body.requiresPro;
+      }
+      if ((data.requiresPro ?? existing.requiresPro) && (data.price ?? existing.price) === 0)
+        throw new BadRequestException('Pro items must have a price in Fish');
       if (body.sortOrder !== undefined && Number.isInteger(Number(body.sortOrder))) {
         data.sortOrder = Number(body.sortOrder);
       }
       if (body.config !== undefined) {
-        data.configJson = validateShopConfig(
-          category,
-          body.config,
-        ) as Prisma.InputJsonValue;
+        const config = validateShopConfig(category, body.config);
+        await requireMediaAssets(tx, Object.values(config));
+        data.configJson = config as Prisma.InputJsonValue;
       }
 
       const updated = await tx.shopItem.update({
@@ -491,6 +595,7 @@ export class CatHouseService {
         description: updated.description ?? '',
         price: updated.price,
         active: updated.active,
+        requiresPro: updated.requiresPro,
         sortOrder: updated.sortOrder,
         config: readPrefs(updated.configJson),
         updatedAt: updated.updatedAt.toISOString(),

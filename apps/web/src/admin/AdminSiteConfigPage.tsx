@@ -135,15 +135,11 @@ export function AdminSiteConfigPage({
     if (!file) return;
     setUploadingBanner(true);
     try {
-      const dataUrl = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result));
-        reader.onerror = () => reject(new Error('Could not read file'));
-        reader.readAsDataURL(file);
-      });
+      const body = new FormData();
+      body.set('file', file);
       const { data } = await apiRequest<{ url: string }>(
         '/admin/shop-items/upload',
-        { method: 'POST', body: { dataUrl } },
+        { method: 'POST', body },
       );
       setBannerImageUrl(data.url);
       toast.show({

@@ -2,7 +2,7 @@ import { apiRequest } from '../auth/auth-api';
 import type { Language } from '../Locale';
 
 export type Advice = {
-  mode: 'mock';
+  mode: 'mock' | 'gemini';
   fallback: boolean;
   analysis: {
     summary: string;

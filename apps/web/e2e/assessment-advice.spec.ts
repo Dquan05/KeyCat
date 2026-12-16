@@ -89,8 +89,7 @@ test('assessment advice is opt-in and a network retry keeps the same request key
   expect(keys).toHaveLength(2);
   expect(keys[0]).toMatch(/^[\da-f-]{36}$/i);
   expect(keys[1]).toBe(keys[0]);
-  await expect(page.getByRole('link', { name: 'Home Row 1' })).toHaveAttribute(
-    'href',
-    '/lessons/lesson-id',
-  );
+  await expect(
+    page.getByRole('link', { name: 'Practise weak keys · Home Row 1' }),
+  ).toHaveAttribute('href', '/lessons/lesson-id');
 });

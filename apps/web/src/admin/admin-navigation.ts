@@ -1,6 +1,8 @@
 import type { IconType } from 'react-icons';
 import {
   TbBook2,
+  TbCoins,
+  TbGift,
   TbHistory,
   TbLayoutDashboard,
   TbSettings,
@@ -29,6 +31,7 @@ export const adminGroups: {
     title: 'adminCurriculumGroup',
     items: [
       { to: '/admin/curriculum', label: 'adminCurriculum', icon: TbBook2 },
+      { to: '/admin/duel-banks', label: 'adminDuelBanks', icon: TbBook2 },
       {
         to: '/admin/speed-configs',
         label: 'adminSpeedTest',
@@ -48,9 +51,16 @@ export const adminGroups: {
     ],
   },
   {
-    title: 'adminAppearanceGroup',
+    title: 'adminStoreGroup',
     items: [
       { to: '/admin/shop-items', label: 'adminShopItems', icon: TbShoppingBag },
+      { to: '/admin/reward-codes', label: 'rewardCodes', icon: TbGift },
+      { to: '/admin/payment-orders', label: 'adminTopUps', icon: TbCoins },
+    ],
+  },
+  {
+    title: 'adminAppearanceGroup',
+    items: [
       { to: '/admin/site-config', label: 'adminSiteConfig', icon: TbSettings },
     ],
   },

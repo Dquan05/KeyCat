@@ -378,6 +378,7 @@ test(
       assert.equal(finish.body.data.status, 'COMPLETED');
       assert.ok(finish.body.data.result.score < 999999);
       assert.equal(finish.body.data.result.fishEarned, 10);
+      assert.equal(finish.body.data.result.dailyFishEarned, 2);
       assert.ok(finish.body.data.result.scoredCorrectCount > 0);
       const savedResult = await call(`/practice/attempts/${attemptId}`, token);
       assert.equal(
@@ -385,7 +386,8 @@ test(
         finish.body.data.result.scoredCorrectCount,
       );
       assert.equal(savedResult.body.data.result.fishEarned, 10);
-      assert.equal((await call('/me/cat-house', token)).body.data.balance, 10);
+      assert.equal(savedResult.body.data.result.dailyFishEarned, 2);
+      assert.equal((await call('/me/cat-house', token)).body.data.balance, 12);
       assert.equal(
         (await call('/me/cat-house/avatars/cloud/redeem', token, 'POST', {}))
           .body.error.code,
@@ -407,7 +409,7 @@ test(
         `finish-${marker}`,
       );
       assert.deepEqual(repeat.body.data, finish.body.data);
-      assert.equal((await call('/me/cat-house', token)).body.data.balance, 10);
+      assert.equal((await call('/me/cat-house', token)).body.data.balance, 12);
       assert.equal(
         (
           await call(
@@ -480,7 +482,8 @@ test(
       );
       assert.equal(largeFinish.status, 200);
       assert.equal(largeFinish.body.data.result.fishEarned, undefined);
-      assert.equal((await call('/me/cat-house', token)).body.data.balance, 10);
+      assert.equal(largeFinish.body.data.result.dailyFishEarned, undefined);
+      assert.equal((await call('/me/cat-house', token)).body.data.balance, 12);
       const concurrentStart = await call('/practice/attempts', token, 'POST', {
         targetId: mainFixture.target.id,
         requestedMode: 'LESSON',
@@ -1074,11 +1077,11 @@ test(
       }
       assert.equal(
         (await call('/me/cat-house', otherToken)).body.data.balance,
-        90,
+        92,
       );
       for (const [key, remaining] of [
-        ['cloud', 60],
-        ['star', 0],
+        ['cloud', 62],
+        ['star', 2],
       ]) {
         const redeem = await call(
           `/me/cat-house/avatars/${key}/redeem`,

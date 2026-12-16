@@ -1,7 +1,21 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
-import type { Prisma } from '../generated/prisma/client';
+import { Prisma } from '../generated/prisma/client';
 import { page, requireUuid } from '../catalog/catalog.service';
 import { PrismaService } from '../persistence/prisma.service';
+import { activityDayKey } from '../cat-house/cat-house.service';
+
+export function lessonStreak(days: string[], now: Date): number {
+  const active = new Set(days);
+  const dayMs = 86_400_000;
+  let time = now.getTime();
+  if (!active.has(activityDayKey(now))) time -= dayMs;
+  let count = 0;
+  while (active.has(activityDayKey(new Date(time)))) {
+    count++;
+    time -= dayMs;
+  }
+  return count;
+}
 
 const bad = (message: string): never => {
   throw new BadRequestException({ code: 'INVALID_FILTER', message });
@@ -34,6 +48,7 @@ export class ProgressService {
     wpm: number,
     passed: boolean,
     now: Date,
+    rankingDuration?: number,
   ) {
     const best = await tx.lessonProgress.findUnique({
       where: { userId_lessonId: { userId, lessonId } },
@@ -42,6 +57,22 @@ export class ProgressService {
       best?.bestScore === null ||
       best?.bestScore === undefined ||
       score > best.bestScore;
+    const rankingBest =
+      rankingDuration !== undefined &&
+      (best?.rankingScore == null ||
+        score > best.rankingScore ||
+        (score === best.rankingScore &&
+          (best.rankingStars == null || stars > best.rankingStars)) ||
+        (score === best.rankingScore &&
+          stars === best.rankingStars &&
+          (best.bestDurationMs === null ||
+            BigInt(rankingDuration) < best.bestDurationMs)))
+        ? {
+            rankingScore: score,
+            rankingStars: stars,
+            bestDurationMs: BigInt(rankingDuration),
+          }
+        : {};
     await tx.lessonProgress.upsert({
       where: { userId_lessonId: { userId, lessonId } },
       create: {
@@ -53,9 +84,11 @@ export class ProgressService {
         bestWpm: wpm,
         bestAttemptId: attemptId,
         passedAt: passed ? now : null,
+        ...rankingBest,
       },
       update: {
         attemptsCount: { increment: 1 },
+        ...rankingBest,
         ...(isBetter
           ? {
               bestScore: score,
@@ -200,106 +233,84 @@ export class ProgressService {
   async stats(query: Record<string, string>, userId: string) {
     page(query, ['from', 'to'], 'stats');
     const { from, to } = dates(query);
-    const rows = await this.prisma.practiceAttempt.findMany({
-      where: {
-        userId,
-        status: 'COMPLETED',
-        mode: { notIn: ['TEMPLATE_GAME_CONTENT', 'ASSESSMENT'] },
-        ...(from || to
-          ? {
-              endedAt: {
-                ...(from ? { gte: from } : {}),
-                ...(to ? { lte: to } : {}),
-              },
-            }
-          : {}),
-      },
-      include: { result: true, target: { select: { lessonId: true } } },
-    });
-    const verified = rows.filter((row) => row.result?.verified);
-    const measured = verified.filter(
-      (row) =>
-        row.result?.effectiveWpm !== null &&
-        row.result?.firstTryAccuracy !== null,
-    );
-    const buckets = new Map<
-      string,
-      { count: number; wpm: number; accuracy: number }
-    >();
-    for (const row of measured) {
-      const day = row.endedAt!.toISOString().slice(0, 10);
-      const bucket = buckets.get(day) || { count: 0, wpm: 0, accuracy: 0 };
-      bucket.count++;
-      bucket.wpm += row.result!.effectiveWpm?.toNumber() ?? 0;
-      bucket.accuracy += row.result!.firstTryAccuracy?.toNumber() ?? 0;
-      buckets.set(day, bucket);
-    }
-    const average = (total: number) =>
-      measured.length
-        ? Math.round((100 * total) / measured.length) / 100
-        : null;
-    const lessonIds = new Set(
-      verified.map((row) => row.target.lessonId).filter(Boolean),
-    );
-    const passedLessonIds = new Set(
-      verified
-        .filter((row) => row.result?.passed)
-        .map((row) => row.target.lessonId)
-        .filter(Boolean),
-    );
-    const keyRows = verified.length
-      ? await this.prisma.practiceKeyStat.findMany({
-          where: { attemptId: { in: verified.map((row) => row.id) } },
-        })
-      : [];
-    const keyTotals = new Map<string, { attempts: number; mistakes: number }>();
-    for (const row of keyRows) {
-      const total = keyTotals.get(row.keyLabel) || { attempts: 0, mistakes: 0 };
-      total.attempts += row.attempts;
-      total.mistakes += row.mistakes;
-      keyTotals.set(row.keyLabel, total);
-    }
+    const verified = Prisma.sql`
+      SELECT attempt.id, attempt.ended_at, attempt.target_id,
+        result.effective_wpm, result.first_try_accuracy, result.duration_ms, result.passed
+      FROM practice_attempts attempt
+      JOIN practice_results result ON result.attempt_id = attempt.id
+      WHERE attempt.user_id = ${userId}::uuid AND attempt.status = 'COMPLETED'
+        AND attempt.mode NOT IN ('TEMPLATE_GAME_CONTENT', 'ASSESSMENT') AND result.verified
+        ${from ? Prisma.sql`AND attempt.ended_at >= ${from}` : Prisma.empty}
+        ${to ? Prisma.sql`AND attempt.ended_at <= ${to}` : Prisma.empty}
+    `;
+    type StatsRow = {
+      day: string | null;
+      attempts: number;
+      wpm: number | null;
+      accuracy: number | null;
+      lessonsPracticed: number;
+      lessonsPassed: number;
+      totalActiveMs: number;
+    };
+    const [rows, studyDates, weakKeys] = await Promise.all([
+      this.prisma.$queryRaw<StatsRow[]>`
+        WITH verified AS (${verified}), measured AS (
+          SELECT *, to_char(ended_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day,
+            effective_wpm IS NOT NULL AND first_try_accuracy IS NOT NULL AS measured
+          FROM verified
+        )
+        SELECT day, (CASE WHEN grouping(day) = 1 THEN count(*)
+          ELSE count(*) FILTER (WHERE measured) END)::int AS attempts,
+          round(avg(effective_wpm) FILTER (WHERE measured), 2)::float8 AS wpm,
+          round(avg(first_try_accuracy) FILTER (WHERE measured), 2)::float8 AS accuracy,
+          count(DISTINCT target.lesson_id)::int AS "lessonsPracticed",
+          count(DISTINCT target.lesson_id) FILTER (WHERE passed)::int AS "lessonsPassed",
+          coalesce(sum(duration_ms), 0)::float8 AS "totalActiveMs"
+        FROM measured
+        JOIN practice_targets target ON target.id = measured.target_id
+        GROUP BY GROUPING SETS ((), (day))
+        HAVING grouping(day) = 1 OR (day IS NOT NULL AND bool_or(measured))
+        ORDER BY grouping(day) DESC, day
+      `,
+      this.prisma.$queryRaw<{ day: string }[]>`
+        SELECT DISTINCT to_char(attempt.ended_at AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM-DD') AS day
+        FROM practice_attempts attempt JOIN practice_results result ON result.attempt_id = attempt.id
+        WHERE attempt.user_id = ${userId}::uuid AND attempt.mode = 'LESSON'
+          AND attempt.status = 'COMPLETED' AND result.verified
+          AND attempt.ended_at IS NOT NULL AND attempt.ended_at <= CURRENT_TIMESTAMP
+      `,
+      this.prisma.$queryRaw<
+        { key: string; attempts: number; mistakeRate: number }[]
+      >`
+        WITH verified AS (${verified})
+        SELECT stat.key_label AS key, sum(stat.attempts)::float8 AS attempts,
+          round(100.0 * sum(stat.mistakes) / sum(stat.attempts), 2)::float8 AS "mistakeRate"
+        FROM practice_key_stats stat JOIN verified ON verified.id = stat.attempt_id
+        GROUP BY stat.key_label
+        HAVING sum(stat.attempts) >= 5
+        ORDER BY "mistakeRate" DESC, stat.key_label ASC LIMIT 10
+      `,
+    ]);
+    const [summary, ...daily] = rows;
     return {
-      attemptsCompleted: verified.length,
-      lessonsPracticed: lessonIds.size,
-      lessonsPassed: passedLessonIds.size,
-      totalActiveMs: verified.reduce(
-        (total, row) => total + Number(row.result!.durationMs ?? 0),
-        0,
+      attemptsCompleted: summary.attempts,
+      lessonsPracticed: summary.lessonsPracticed,
+      lessonsPassed: summary.lessonsPassed,
+      totalActiveMs: summary.totalActiveMs,
+      averageWpm: summary.wpm,
+      averageFirstTryAccuracy: summary.accuracy,
+      lessonStreak: lessonStreak(
+        studyDates.map(({ day }) => day),
+        new Date(),
       ),
-      averageWpm: average(
-        measured.reduce(
-          (total, row) => total + (row.result!.effectiveWpm?.toNumber() ?? 0),
-          0,
-        ),
-      ),
-      averageFirstTryAccuracy: average(
-        measured.reduce(
-          (total, row) =>
-            total + (row.result!.firstTryAccuracy?.toNumber() ?? 0),
-          0,
-        ),
-      ),
-      chart: [...buckets]
-        .sort(([a], [b]) => a.localeCompare(b))
-        .map(([day, bucket]) => ({
-          day,
-          attempts: bucket.count,
-          averageWpm: Math.round((100 * bucket.wpm) / bucket.count) / 100,
-          averageFirstTryAccuracy:
-            Math.round((100 * bucket.accuracy) / bucket.count) / 100,
-        })),
-      weakKeys: [...keyTotals]
-        .filter(([, total]) => total.attempts >= 5)
-        .map(([key, total]) => ({
-          key,
-          attempts: total.attempts,
-          mistakeRate:
-            Math.round((10000 * total.mistakes) / total.attempts) / 100,
-        }))
-        .sort((a, b) => b.mistakeRate - a.mistakeRate)
-        .slice(0, 10),
-      empty: verified.length === 0,
+      chart: daily.map((row) => ({
+        day: row.day!,
+        attempts: row.attempts,
+        averageWpm: row.wpm!,
+        averageFirstTryAccuracy: row.accuracy!,
+      })),
+      weakKeys,
+      empty: summary.attempts === 0,
     };
   }
 

@@ -5,10 +5,14 @@ import {
   HttpStatus,
   BadRequestException,
   ForbiddenException,
+  OnModuleDestroy,
+  OnModuleInit,
 } from '@nestjs/common';
 import * as argon2 from 'argon2';
 import * as jwt from 'jsonwebtoken';
+import { activityDayKey } from '../persistence/activity-day';
 import { PrismaService } from '../persistence/prisma.service';
+import { requireMediaAssets } from '../media/media-paths';
 import {
   AUTH_INVALID,
   AUTH_POLICY,
@@ -17,8 +21,8 @@ import {
   validatePassword,
 } from './auth.policy';
 import { EMAIL_SENDER, type EmailSender } from './email.sender';
-import { avatarPresets } from './auth.dto';
-import { paidAvatars } from '../cat-house/avatar-catalog';
+import { DEFAULT_SHOP_ITEMS } from '../cat-house/shop-catalog';
+import type { Prisma } from '../generated/prisma/client';
 import type {
   ChangePasswordDto,
   LoginDto,
@@ -41,9 +45,39 @@ type Account = {
 
 export type AuthPrincipal = {
   userId: string;
+  sessionId?: string;
   role: 'MEMBER' | 'ADMIN';
   emailVerified: boolean;
 };
+
+export type GoogleProfile = {
+  sub: string;
+  email: string;
+  name: string | null;
+  hostedDomain?: string;
+};
+
+function googleHostsEmail(profile: GoogleProfile): boolean {
+  return profile.email.endsWith('@gmail.com') || !!profile.hostedDomain;
+}
+
+const ARGON2_OPTIONS = {
+  type: argon2.argon2id,
+  memoryCost: 19456,
+  timeCost: 2,
+  parallelism: 1,
+} as const;
+const GOOGLE_LINK_PURPOSE = 'google-link';
+const GOOGLE_LINK_SECONDS = 10 * 60;
+
+function uniqueViolation(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    (error as { code?: unknown }).code === 'P2002'
+  );
+}
 
 function hashToken(token: string): string {
   return createHash('sha256').update(token).digest('hex');
@@ -54,8 +88,9 @@ function newToken(): string {
 }
 
 @Injectable()
-export class AuthService {
+export class AuthService implements OnModuleInit, OnModuleDestroy {
   private readonly jwtSecret: string;
+  private cleanupTimer?: ReturnType<typeof setInterval>;
 
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
@@ -67,8 +102,40 @@ export class AuthService {
     this.jwtSecret = secret;
   }
 
+  onModuleInit(): void {
+    void this.pruneAuthRecords().catch(() => undefined);
+    this.cleanupTimer = setInterval(
+      () => void this.pruneAuthRecords().catch(() => undefined),
+      60 * 60_000,
+    );
+    this.cleanupTimer.unref();
+  }
+
+  onModuleDestroy(): void {
+    if (this.cleanupTimer) clearInterval(this.cleanupTimer);
+  }
+
+  async pruneAuthRecords(): Promise<void> {
+    await this.prisma.authRateLimit.deleteMany({
+      where: {
+        windowStart: { lt: new Date(Date.now() - 2 * 24 * 60 * 60_000) },
+      },
+    });
+    const cutoff = new Date(Date.now() - 30 * 24 * 60 * 60_000);
+    await this.prisma.verificationToken.deleteMany({
+      where: { expiresAt: { lt: cutoff } },
+    });
+    // A rotated session may still refer to its predecessor, so prune leaves first.
+    await this.prisma.$executeRaw`
+      DELETE FROM refresh_sessions WHERE id IN (
+        SELECT session.id FROM refresh_sessions session
+        WHERE session.expires_at < ${cutoff}
+          AND NOT EXISTS (SELECT 1 FROM refresh_sessions child WHERE child.rotated_from_id = session.id)
+        ORDER BY session.expires_at LIMIT 1000
+      )`;
+  }
+
   private account(user: Account) {
-    const avatarUrl = avatarPresets.find((preset) => preset === user.avatarUrl);
     return {
       id: user.id,
       email: user.email,
@@ -76,21 +143,77 @@ export class AuthService {
       role: user.role,
       status: user.status,
       emailVerified: !!user.emailVerifiedAt,
-      ...(avatarUrl ? { avatarUrl } : {}),
+      ...(user.avatarUrl ? { avatarUrl: user.avatarUrl } : {}),
       ...(user.displayName ? { displayName: user.displayName } : {}),
     };
   }
 
-  async getMe(userId: string) {
-    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+  private async profileView(userId: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      include: { oauthAccounts: { select: { provider: true } } },
+    });
     if (!user) throw AUTH_INVALID();
     return {
       ...this.account(user),
       displayName: user.displayName,
       timezone: user.timezone,
-      avatarUrl:
-        avatarPresets.find((preset) => preset === user.avatarUrl) ?? null,
+      avatarUrl: user.avatarUrl || null,
+      hasPassword: !!user.passwordHash,
+      linkedProviders: user.oauthAccounts.map(({ provider }) => provider),
     };
+  }
+
+  getMe(userId: string) {
+    return this.profileView(userId);
+  }
+
+  /**
+   * Accepts an avatar from the active Shop catalog. Free items are always
+   * allowed; paid items require a purchase entry. Re-sending the currently
+   * equipped URL is accepted so profile edits never fail on a retired item.
+   */
+  private async assertAvatarAllowed(
+    userId: string,
+    avatarUrl: string,
+    currentUrl: string | null,
+  ): Promise<void> {
+    if (avatarUrl === '' || avatarUrl === currentUrl) return;
+    const rows = await this.prisma.shopItem.findMany({
+      where: { category: 'AVATAR' },
+      select: { key: true, price: true, active: true, configJson: true },
+    });
+    const imageOf = (config: unknown) =>
+      config && typeof config === 'object' && !Array.isArray(config)
+        ? (config as Record<string, unknown>).imageUrl
+        : undefined;
+    const stored = rows.find(
+      (row) => row.active && imageOf(row.configJson) === avatarUrl,
+    );
+    // Before the Shop table is seeded, fall back to the built-in catalog.
+    const fallback = rows.length
+      ? undefined
+      : DEFAULT_SHOP_ITEMS.find(
+          (item) =>
+            item.category === 'AVATAR' &&
+            imageOf(item.configJson) === avatarUrl,
+        );
+    const item = stored ?? fallback;
+    if (!item)
+      throw new BadRequestException({
+        code: 'VALIDATION_ERROR',
+        message: 'Avatar is not available',
+      });
+    if (item.price <= 0) return;
+    const owned = await this.prisma.fishEntry.findUnique({
+      where: { userId_avatarKey: { userId, avatarKey: item.key } },
+      select: { id: true },
+    });
+    if (!owned)
+      throw new ForbiddenException({
+        code: 'AVATAR_NOT_OWNED',
+        message: 'Avatar is not owned',
+      });
   }
 
   async updateProfile(userId: string, dto: UpdateProfileDto) {
@@ -109,40 +232,32 @@ export class AuthService {
         });
       }
     }
-    const paid = paidAvatars.find(({ url }) => url === dto.avatarUrl);
-    if (
-      paid &&
-      !(await this.prisma.fishEntry.findUnique({
-        where: { userId_avatarKey: { userId, avatarKey: paid.key } },
-        select: { id: true },
-      }))
-    ) {
-      throw new ForbiddenException({
-        code: 'AVATAR_NOT_OWNED',
-        message: 'Avatar is not owned',
+    if (dto.avatarUrl !== undefined) {
+      const current = await this.prisma.user.findUnique({
+        where: { id: userId },
+        select: { avatarUrl: true },
       });
+      if (!current) throw AUTH_INVALID();
+      await this.assertAvatarAllowed(userId, dto.avatarUrl, current.avatarUrl);
     }
-    const user = await this.prisma.user.update({
-      where: { id: userId },
-      data: {
-        ...(dto.displayName !== undefined
-          ? { displayName: dto.displayName.trim() || null }
-          : {}),
-        ...(dto.timezone !== undefined
-          ? { timezone: dto.timezone.trim() || null }
-          : {}),
-        ...(dto.avatarUrl !== undefined
-          ? { avatarUrl: dto.avatarUrl || null }
-          : {}),
-      },
+    await this.prisma.$transaction(async (tx) => {
+      await requireMediaAssets(tx, [dto.avatarUrl]);
+      await tx.user.update({
+        where: { id: userId },
+        data: {
+          ...(dto.displayName !== undefined
+            ? { displayName: dto.displayName.trim() || null }
+            : {}),
+          ...(dto.timezone !== undefined
+            ? { timezone: dto.timezone.trim() || null }
+            : {}),
+          ...(dto.avatarUrl !== undefined
+            ? { avatarUrl: dto.avatarUrl || null }
+            : {}),
+        },
+      });
     });
-    return {
-      ...this.account(user),
-      displayName: user.displayName,
-      timezone: user.timezone,
-      avatarUrl:
-        avatarPresets.find((preset) => preset === user.avatarUrl) ?? null,
-    };
+    return this.profileView(userId);
   }
 
   private settingsView(row: {
@@ -200,11 +315,6 @@ export class AuthService {
     maximum: number,
     windowMs: number,
   ): Promise<void> {
-    await this.prisma.authRateLimit.deleteMany({
-      where: {
-        windowStart: { lt: new Date(Date.now() - 2 * 24 * 60 * 60_000) },
-      },
-    });
     const windowStart = new Date(Math.floor(Date.now() / windowMs) * windowMs);
     const keyHash = hashToken(
       `${action}|${email}|${ip}|${windowStart.toISOString()}`,
@@ -232,12 +342,7 @@ export class AuthService {
       AUTH_POLICY.mailLimit,
       AUTH_POLICY.mailWindowMs,
     );
-    const passwordHash = await argon2.hash(dto.password, {
-      type: argon2.argon2id,
-      memoryCost: 19456,
-      timeCost: 2,
-      parallelism: 1,
-    });
+    const passwordHash = await argon2.hash(dto.password, ARGON2_OPTIONS);
     const token = newToken();
     let user;
     try {
@@ -363,7 +468,11 @@ export class AuthService {
       : await this.prisma.user.findFirst({
           where: { username: { equals: raw, mode: 'insensitive' } },
         });
-    if (!user || !(await argon2.verify(user.passwordHash, dto.password)))
+    if (
+      !user ||
+      !user.passwordHash ||
+      !(await argon2.verify(user.passwordHash, dto.password))
+    )
       throw AUTH_INVALID();
     if (requireAdmin && user.role !== 'ADMIN') throw AUTH_INVALID();
     if (user.status === 'SUSPENDED')
@@ -390,6 +499,7 @@ export class AuthService {
       });
       return { account, session };
     });
+    await this.recordOnlineDay(account);
     return {
       accessToken: this.issueAccessToken(account, session.id),
       refreshToken,
@@ -409,10 +519,25 @@ export class AuthService {
     return { clientId, clientSecret, webOrigin, callbackUrl };
   }
 
-  buildGoogleAuthUrl(): { url: string; state: string } | null {
+  buildGoogleAuthUrl(
+    linkSessionId?: string,
+  ): { url: string; state: string } | null {
     const { clientId, clientSecret, callbackUrl } = this.getGoogleConfig();
     if (!clientId || !clientSecret) return null;
-    const state = newToken();
+    const state = linkSessionId
+      ? jwt.sign(
+          {
+            purpose: GOOGLE_LINK_PURPOSE,
+            nonce: newToken(),
+          },
+          this.jwtSecret,
+          {
+            algorithm: 'HS256',
+            subject: linkSessionId,
+            expiresIn: GOOGLE_LINK_SECONDS,
+          },
+        )
+      : newToken();
     const params = new URLSearchParams({
       client_id: clientId,
       redirect_uri: callbackUrl,
@@ -427,7 +552,24 @@ export class AuthService {
     };
   }
 
-  async loginWithGoogleCode(code: string) {
+  verifyGoogleLinkState(state: string): string | null {
+    try {
+      const decoded = jwt.verify(state, this.jwtSecret, {
+        algorithms: ['HS256'],
+      });
+      if (
+        typeof decoded === 'string' ||
+        decoded.purpose !== GOOGLE_LINK_PURPOSE ||
+        typeof decoded.sub !== 'string'
+      )
+        return null;
+      return decoded.sub;
+    } catch {
+      return null;
+    }
+  }
+
+  async fetchGoogleProfile(code: string): Promise<GoogleProfile> {
     const { clientId, clientSecret, callbackUrl } = this.getGoogleConfig();
     if (!clientId || !clientSecret) {
       throw authError(
@@ -439,6 +581,7 @@ export class AuthService {
 
     const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
       method: 'POST',
+      signal: AbortSignal.timeout(10_000),
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({
         code,
@@ -456,52 +599,300 @@ export class AuthService {
       'https://www.googleapis.com/oauth2/v3/userinfo',
       {
         headers: { Authorization: `Bearer ${tokenJson.access_token}` },
+        signal: AbortSignal.timeout(10_000),
       },
     );
     if (!userRes.ok) throw AUTH_INVALID();
     const profile = (await userRes.json()) as {
+      sub?: string;
       email?: string;
       email_verified?: boolean;
       name?: string;
+      hd?: string;
     };
-    if (!profile.email || !profile.email_verified) throw AUTH_INVALID();
-
-    const email = profile.email.trim().toLowerCase();
-    let user = await this.prisma.user.findUnique({ where: { email } });
-    if (!user) {
-      const base =
-        email
-          .split('@')[0]
-          .replace(/[^a-zA-Z0-9_]/g, '')
-          .slice(0, 24) || 'keycat';
-      const suffix = newToken().slice(0, 6);
-      const passwordHash = await argon2.hash(newToken());
-      user = await this.prisma.user.create({
-        data: {
-          email,
-          username: `${base}_${suffix}`,
-          displayName: profile.name?.slice(0, 120) || null,
-          passwordHash,
-          role: 'MEMBER',
-          status: 'ACTIVE',
-          emailVerifiedAt: new Date(),
-        },
-      });
-    } else if (user.status === 'SUSPENDED') {
-      throw authError(423, 'ACCOUNT_SUSPENDED', 'Account is suspended');
-    } else if (user.status !== 'ACTIVE') {
+    if (!profile.sub || !profile.email || !profile.email_verified)
       throw AUTH_INVALID();
-    }
 
-    const refreshToken = newToken();
-    await this.prisma.refreshSession.create({
+    return {
+      sub: profile.sub.trim(),
+      email: profile.email.trim().toLowerCase(),
+      name: profile.name?.trim().slice(0, 120) || null,
+      hostedDomain: profile.hd,
+    };
+  }
+
+  private async createGoogleUserWithAccount(
+    tx: Prisma.TransactionClient,
+    profile: GoogleProfile,
+    now: Date,
+  ) {
+    const base =
+      profile.email
+        .split('@')[0]
+        .replace(/[^a-zA-Z0-9_]/g, '')
+        .slice(0, 24) || 'keycat';
+    const suffix = newToken().slice(0, 6);
+    return tx.user.create({
       data: {
-        userId: user.id,
-        tokenHash: hashToken(refreshToken),
-        expiresAt: new Date(Date.now() + AUTH_POLICY.refreshMs),
+        email: profile.email,
+        username: `${base}_${suffix}`,
+        displayName: profile.name,
+        passwordHash: null,
+        role: 'MEMBER',
+        status: 'ACTIVE',
+        emailVerifiedAt: googleHostsEmail(profile) ? now : null,
+        oauthAccounts: {
+          create: {
+            provider: 'GOOGLE',
+            providerAccountId: profile.sub,
+            email: profile.email,
+            lastUsedAt: now,
+          },
+        },
       },
     });
+  }
+
+  async limitGoogleOAuth(stage: 'start' | 'callback', ip: string) {
+    return this.limit(
+      `google_oauth_${stage}`,
+      'oauth',
+      ip,
+      AUTH_POLICY.loginLimit * 2,
+      AUTH_POLICY.loginWindowMs,
+    );
+  }
+
+  async limitRewardCode(userId: string) {
+    return this.limit('reward_code', userId, '', 15, 15 * 60_000);
+  }
+
+  async loginWithGoogleCode(code: string) {
+    return this.loginWithGoogleProfile(await this.fetchGoogleProfile(code));
+  }
+
+  /**
+   * Resolves a verified Google profile to a session. Matches immutable Google
+   * `sub` first, then falls back to normalized email. If an existing local
+   * account was never email-verified, clears its unverified passwordHash and
+   * revokes old sessions/tokens to prevent account pre-hijacking.
+   */
+  async loginWithGoogleProfile(profile: GoogleProfile) {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await this.createGoogleSession(profile);
+      } catch (error) {
+        const conflict =
+          error instanceof Error && 'code' in error && error.code === 'P2034';
+        if (attempt >= 4 || (!uniqueViolation(error) && !conflict)) throw error;
+      }
+    }
+  }
+
+  private async createGoogleSession(profile: GoogleProfile) {
+    const now = new Date();
+    const { user, refreshToken } = await this.prisma.$transaction(
+      async (tx) => {
+        const linked = await tx.oAuthAccount.findUnique({
+          where: {
+            provider_providerAccountId: {
+              provider: 'GOOGLE',
+              providerAccountId: profile.sub,
+            },
+          },
+          include: { user: true },
+        });
+
+        let account = linked?.user ?? null;
+        if (account) {
+          if (account.status === 'SUSPENDED')
+            throw authError(423, 'ACCOUNT_SUSPENDED', 'Account is suspended');
+          if (account.status !== 'ACTIVE') throw AUTH_INVALID();
+          await tx.oAuthAccount.update({
+            where: { id: linked!.id },
+            data: { email: profile.email, lastUsedAt: now },
+          });
+        } else {
+          const existing = await tx.user.findUnique({
+            where: { email: profile.email },
+          });
+          if (!existing) {
+            account = await this.createGoogleUserWithAccount(tx, profile, now);
+          } else {
+            if (existing.status === 'SUSPENDED')
+              throw authError(423, 'ACCOUNT_SUSPENDED', 'Account is suspended');
+            if (existing.status !== 'ACTIVE') throw AUTH_INVALID();
+            const alreadyHasGoogle = await tx.oAuthAccount.findUnique({
+              where: {
+                userId_provider: { userId: existing.id, provider: 'GOOGLE' },
+              },
+              select: { id: true },
+            });
+            if (alreadyHasGoogle)
+              throw authError(
+                HttpStatus.CONFLICT,
+                'OAUTH_ALREADY_LINKED',
+                'Another Google account is linked to this email',
+              );
+
+            if (
+              existing.emailVerifiedAt ||
+              existing.role !== 'MEMBER' ||
+              !googleHostsEmail(profile)
+            )
+              throw authError(
+                409,
+                'OAUTH_LINK_REQUIRED',
+                'Sign in to KeyCat and link Google from your profile',
+              );
+
+            {
+              // Prevent pre-hijacking: discard unverified local password & tokens.
+              account = await tx.user.update({
+                where: { id: existing.id },
+                data: {
+                  emailVerifiedAt: now,
+                  passwordHash: null,
+                  ...(existing.displayName
+                    ? {}
+                    : { displayName: profile.name }),
+                },
+              });
+              await tx.refreshSession.updateMany({
+                where: { userId: existing.id, revokedAt: null },
+                data: { revokedAt: now },
+              });
+              await tx.verificationToken.updateMany({
+                where: { userId: existing.id, usedAt: null },
+                data: { usedAt: now },
+              });
+            }
+
+            await tx.oAuthAccount.create({
+              data: {
+                userId: account.id,
+                provider: 'GOOGLE',
+                providerAccountId: profile.sub,
+                email: profile.email,
+                lastUsedAt: now,
+              },
+            });
+          }
+        }
+
+        const token = newToken();
+        await tx.refreshSession.create({
+          data: {
+            userId: account.id,
+            tokenHash: hashToken(token),
+            expiresAt: new Date(now.getTime() + AUTH_POLICY.refreshMs),
+          },
+        });
+        return { user: account, refreshToken: token };
+      },
+      { isolationLevel: 'Serializable' },
+    );
+
+    await this.recordOnlineDay(user);
     return { refreshToken, user: this.account(user) };
+  }
+
+  async linkGoogleWithCode(sessionId: string, code: string) {
+    const profile = await this.fetchGoogleProfile(code);
+    return this.linkGoogleProfile(sessionId, profile);
+  }
+
+  private async linkGoogleProfile(sessionId: string, profile: GoogleProfile) {
+    const now = new Date();
+    await this.prisma.$transaction(async (tx) => {
+      const session = await tx.refreshSession.findUnique({
+        where: { id: sessionId },
+      });
+      if (!session) throw AUTH_INVALID();
+      const userId = session.userId;
+      await tx.$queryRaw`SELECT id FROM users WHERE id = ${userId}::uuid FOR UPDATE`;
+      const cutoff = new Date(now.getTime() - AUTH_POLICY.refreshIdleMs);
+      const [active] = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM refresh_sessions WHERE id = ${sessionId}::uuid
+          AND revoked_at IS NULL AND expires_at > now()
+          AND COALESCE(last_used_at, created_at) > ${cutoff}
+        FOR SHARE`;
+      if (!active) throw AUTH_INVALID();
+      const user = await tx.user.findUnique({ where: { id: userId } });
+      if (!user || user.status !== 'ACTIVE') throw AUTH_INVALID();
+      if (!user.emailVerifiedAt)
+        throw authError(
+          403,
+          'EMAIL_UNVERIFIED',
+          'Verify your email before linking Google',
+        );
+
+      const byProviderId = await tx.oAuthAccount.findUnique({
+        where: {
+          provider_providerAccountId: {
+            provider: 'GOOGLE',
+            providerAccountId: profile.sub,
+          },
+        },
+      });
+      if (byProviderId) {
+        if (byProviderId.userId === userId) {
+          await tx.oAuthAccount.update({
+            where: { id: byProviderId.id },
+            data: { email: profile.email, lastUsedAt: now },
+          });
+          return;
+        }
+        throw authError(
+          HttpStatus.CONFLICT,
+          'OAUTH_ALREADY_LINKED',
+          'This Google account is already linked to another user',
+        );
+      }
+
+      const byUser = await tx.oAuthAccount.findUnique({
+        where: { userId_provider: { userId, provider: 'GOOGLE' } },
+      });
+      if (byUser) {
+        throw authError(
+          HttpStatus.CONFLICT,
+          'OAUTH_ALREADY_LINKED',
+          'A Google account is already linked to your profile',
+        );
+      }
+
+      await tx.oAuthAccount.create({
+        data: {
+          userId,
+          provider: 'GOOGLE',
+          providerAccountId: profile.sub,
+          email: profile.email,
+          lastUsedAt: now,
+        },
+      });
+    });
+  }
+
+  async unlinkGoogle(userId: string) {
+    await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM users WHERE id = ${userId}::uuid FOR UPDATE`;
+      const user = await tx.user.findUnique({
+        where: { id: userId },
+        select: { passwordHash: true, status: true },
+      });
+      if (!user || user.status !== 'ACTIVE') throw AUTH_INVALID();
+      if (!user.passwordHash) {
+        throw authError(
+          HttpStatus.CONFLICT,
+          'PASSWORD_REQUIRED_TO_UNLINK',
+          'Set a password before unlinking Google sign-in',
+        );
+      }
+      await tx.oAuthAccount.deleteMany({
+        where: { userId, provider: 'GOOGLE' },
+      });
+    });
+    return this.profileView(userId);
   }
 
   async refresh(refreshToken: string | undefined) {
@@ -512,19 +903,21 @@ export class AuthService {
     });
     if (!record) throw AUTH_INVALID();
     if (record.revokedAt) {
-      await this.prisma.refreshSession.updateMany({
-        where: { userId: record.userId, revokedAt: null },
-        data: { revokedAt: new Date() },
+      await this.prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM users WHERE id = ${record.userId}::uuid FOR UPDATE`;
+        await tx.$executeRaw`
+          WITH RECURSIVE descendants(id) AS (
+            SELECT id FROM refresh_sessions WHERE rotated_from_id = ${record.id}::uuid
+            UNION ALL
+            SELECT child.id FROM refresh_sessions child JOIN descendants parent ON child.rotated_from_id = parent.id
+          )
+          UPDATE refresh_sessions SET revoked_at = now()
+          WHERE id IN (SELECT id FROM descendants) AND revoked_at IS NULL`;
       });
       throw AUTH_INVALID();
     }
     const now = new Date();
-    if (
-      record.expiresAt <= now ||
-      (record.lastUsedAt || record.createdAt).getTime() +
-        AUTH_POLICY.refreshIdleMs <=
-        now.getTime()
-    ) {
+    if (this.sessionExpired(record, now)) {
       await this.prisma.refreshSession.updateMany({
         where: { id: record.id, revokedAt: null },
         data: { revokedAt: now },
@@ -556,6 +949,7 @@ export class AuthService {
         },
       });
     });
+    await this.recordOnlineDay(record.user, now);
     return {
       accessToken: this.issueAccessToken(record.user, next.id),
       refreshToken: nextToken,
@@ -647,25 +1041,72 @@ export class AuthService {
     return { reset: true };
   }
 
-  async changePassword(userId: string, dto: ChangePasswordDto) {
+  async changePassword(
+    userId: string,
+    sessionId: string,
+    dto: ChangePasswordDto,
+  ) {
     validatePassword(dto.newPassword);
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
-    if (!user || !(await argon2.verify(user.passwordHash, dto.currentPassword)))
+    if (
+      !user ||
+      (user.passwordHash
+        ? !dto.currentPassword ||
+          !(await argon2.verify(user.passwordHash, dto.currentPassword))
+        : dto.currentPassword !== undefined)
+    )
       throw AUTH_INVALID();
-    const passwordHash = await argon2.hash(dto.newPassword, {
-      type: argon2.argon2id,
-      memoryCost: 19456,
-      timeCost: 2,
-      parallelism: 1,
-    });
-    await this.prisma.$transaction(async (tx) => {
-      await tx.user.update({ where: { id: userId }, data: { passwordHash } });
+    const passwordHash = await argon2.hash(dto.newPassword, ARGON2_OPTIONS);
+    const refreshToken = newToken();
+    const session = await this.prisma.$transaction(async (tx) => {
+      const updated = await tx.user.updateMany({
+        where: {
+          id: userId,
+          passwordHash: user.passwordHash,
+          status: 'ACTIVE',
+        },
+        data: { passwordHash },
+      });
+      if (updated.count !== 1) throw AUTH_INVALID();
+      const current = await tx.refreshSession.findUnique({
+        where: { id: sessionId },
+      });
+      if (
+        !current ||
+        current.userId !== userId ||
+        current.revokedAt ||
+        this.sessionExpired(current, new Date())
+      )
+        throw AUTH_INVALID();
       await tx.refreshSession.updateMany({
         where: { userId, revokedAt: null },
         data: { revokedAt: new Date() },
       });
+      return tx.refreshSession.create({
+        data: {
+          userId,
+          tokenHash: hashToken(refreshToken),
+          expiresAt: current.expiresAt,
+        },
+      });
     });
-    return { changed: true };
+    return {
+      changed: true,
+      refreshToken,
+      accessToken: this.issueAccessToken(user, session.id),
+    };
+  }
+
+  private sessionExpired(
+    session: { expiresAt: Date; createdAt: Date; lastUsedAt: Date | null },
+    now: Date,
+  ) {
+    return (
+      session.expiresAt <= now ||
+      (session.lastUsedAt ?? session.createdAt).getTime() +
+        AUTH_POLICY.refreshIdleMs <=
+        now.getTime()
+    );
   }
 
   async authenticate(header: string | undefined): Promise<AuthPrincipal> {
@@ -690,17 +1131,32 @@ export class AuthService {
       !session ||
       session.userId !== payload.sub ||
       session.revokedAt ||
-      session.expiresAt <= new Date()
+      this.sessionExpired(session, new Date())
     )
       throw AUTH_INVALID();
     if (session.user.status === 'SUSPENDED')
       throw authError(423, 'ACCOUNT_SUSPENDED', 'Account is suspended');
     if (session.user.status !== 'ACTIVE') throw AUTH_INVALID();
+    await this.recordOnlineDay(session.user);
     return {
       userId: session.userId,
+      sessionId: session.id,
       role: session.user.role,
       emailVerified: !!session.user.emailVerifiedAt,
     };
+  }
+
+  private async recordOnlineDay(
+    user: { id: string; onlineDay: Date | null },
+    now = new Date(),
+  ) {
+    const day = activityDayKey(now);
+    if (user.onlineDay?.toISOString().slice(0, 10) === day) return;
+    // The row condition makes concurrent requests for the same day count once.
+    await this.prisma.$executeRaw`
+      UPDATE users SET online_day = ${day}::date,
+        online_streak = CASE WHEN online_day = ${day}::date - 1 THEN online_streak + 1 ELSE 1 END
+      WHERE id = ${user.id}::uuid AND status = 'ACTIVE' AND (online_day IS NULL OR online_day < ${day}::date)`;
   }
 
   requireStart(principal: AuthPrincipal | null): void {

@@ -204,7 +204,13 @@ Yêu cầu ẩn lưu người gửi, mục tiêu, lý do, trạng thái và quy�
 
 `key varchar PK`, `value_json jsonb`, `updated_by UUID FK users`, `updated_at`. **Only server-approved keys** mutable; don't turn this into dynamic configuration for authorization/scoring without versioning.
 
-### 3.6. What is intentionally NOT a table in MVP
+### 3.6. Chuỗi online và mã thưởng
+
+`users.online_day` và `users.online_streak` lưu ngày online gần nhất và độ dài chuỗi theo giờ Việt Nam. Cập nhật có điều kiện trên ngày cuối để các request đồng thời chỉ được tính một lần.
+
+`reward_codes` lưu mã duy nhất, hạn dùng, số Xu Cá, giới hạn và số lượt đã đổi. `fish_entries` lưu lượt đổi loại `REWARD_CODE`, với `reference_id` là ID của mã. Ràng buộc duy nhất trên tài khoản, loại và tham chiếu bảo đảm mỗi tài khoản chỉ nhận tiền thưởng một lần. Máy chủ khóa hàng mã trong cùng giao dịch ghi sổ, tăng lượt đổi và cập nhật ví.
+
+### 3.7. What is intentionally NOT a table in MVP
 
 No `lesson_prerequisites`, `lesson_unlocks`, Guest practice claims, OAuth identities, AI jobs, general game engine/game versions, Redis snapshots or combined `leaderboard_entries`. Game-specific data and queue/outbox may be introduced only with approved extensions; the logical `GAMES` board is an empty-state/read endpoint for now.
 

@@ -12,7 +12,7 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
-import { AccessGuard, type AuthenticatedRequest } from '../auth/auth.guard';
+import { AccessGuard, StartGuard, type AuthenticatedRequest } from '../auth/auth.guard';
 import { TemplatesService } from './templates.service';
 
 type RequestContext = AuthenticatedRequest & { requestId: string };
@@ -51,6 +51,12 @@ export class TemplatesController {
       await this.templates.detail(id, request.principal!.userId),
       request,
     );
+  }
+
+  @Post('weak-key-drill')
+  @UseGuards(StartGuard)
+  async drill(@Body('locale') locale: unknown, @Req() request: RequestContext) {
+    return envelope(await this.templates.createWeakKeyDrill(request.principal!.userId, locale), request);
   }
 
   @Patch(':id')

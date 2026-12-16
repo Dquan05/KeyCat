@@ -12,6 +12,7 @@
     "seed:local": "tsc -p ../../packages/typing-core/tsconfig.json && tsx prisma/seed.ts"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1189.0",
     "@nestjs/common": "12.5.0",
     "@nestjs/core": "12.5.0",
     "@nestjs/platform-express": "12.5.0",
@@ -25,7 +26,8 @@
     "jsonwebtoken": "9.0.3",
     "nodemailer": "10.5.0",
     "reflect-metadata": "^0.2.0",
-    "rxjs": "^7.8.0"
+    "rxjs": "^7.8.0",
+    "sharp": "^0.35.6"
   },
   "devDependencies": {
     "@types/cookie-parser": "1.4.10",

@@ -4,6 +4,7 @@ import {
   TbBook2,
   TbFileText,
   TbFlag,
+  TbGift,
   TbHistory,
   TbPaw,
   TbRefresh,
@@ -125,6 +126,9 @@ export function AdminOverviewPage() {
     { to: '/admin/speed-configs', label: t('adminSpeedTest'), icon: TbStopwatch },
     { to: '/admin/shop-items', label: t('adminShopItems'), icon: TbShoppingBag },
     { to: '/admin/site-config', label: t('adminSiteConfig'), icon: TbSettings },
+    { to: '/admin/payment-orders', label: t('adminTopUps'), icon: TbShoppingBag },
+    { to: '/admin/reward-codes', label: t('rewardCodes'), icon: TbGift },
+    { to: '/admin/coach-knowledge', label: t('coachKnowledge'), icon: TbSettings },
   ] as const;
 
   const queueItems = [

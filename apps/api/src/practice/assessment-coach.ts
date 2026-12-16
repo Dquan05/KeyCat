@@ -192,6 +192,7 @@ export function makeCoaching(input: CoachInput) {
 export function validCoaching(
   value: unknown,
   guidance: Guidance,
+  sourceRefs = [guidance.ref],
 ): value is ReturnType<typeof makeCoaching> {
   const exact = (
     row: unknown,
@@ -228,7 +229,7 @@ export function validCoaching(
         (item.lessonRef === null || item.lessonRef === guidance.lessonRef) &&
         Array.isArray(item.sourceRefs) &&
         item.sourceRefs.length <= 3 &&
-        item.sourceRefs.every((ref: unknown) => ref === guidance.ref),
+        item.sourceRefs.every((ref: unknown) => typeof ref === 'string' && sourceRefs.includes(ref)),
     ) &&
     Array.isArray(value.limitations) &&
     value.limitations.length <= 3 &&

@@ -6,16 +6,18 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { page, requireUuid } from '../catalog/catalog.service';
 import type {
   ContentVersion,
   CustomTemplate,
   PracticeTarget,
-  Prisma,
   TemplateReview,
 } from '../generated/prisma/client';
+import { Prisma } from '../generated/prisma/client';
+import { searchMatch, searchPageIds, searchTerm } from '../persistence/search';
 import { PrismaService } from '../persistence/prisma.service';
+import { GeminiCoachProvider } from '../practice/gemini-coach.provider';
 import {
   invalidTemplate,
   templateContent,
@@ -89,7 +91,7 @@ export class TemplatesService {
   async list(userId: string, query: Record<string, string>, requestId: string) {
     const pagination = page(
       query,
-      ['type', 'status', 'sort', 'cursor', 'limit'],
+      ['type', 'status', 'sort', 'cursor', 'limit', 'query'],
       'my-templates',
     );
     if (
@@ -104,15 +106,25 @@ export class TemplatesService {
         code: 'INVALID_FILTER',
         message: 'Unsupported template filter',
       });
+    const term = searchTerm(query.query);
+    const order = query.sort === 'createdAt' ? 'asc' : 'desc';
+    const ids = term ? await searchPageIds(this.db, Prisma.sql`
+      SELECT id, created_at FROM custom_templates
+      WHERE creator_id = ${userId}::uuid
+        AND status::text IN (${Prisma.join(query.status ? [query.status] : [...ownerStatuses])})
+        ${query.type ? Prisma.sql`AND type::text = ${query.type}` : Prisma.empty}
+        AND ${searchMatch(Prisma.sql`title`, term)}
+    `, Prisma.sql`created_at`, order === 'asc', pagination) : null;
     const where: Prisma.CustomTemplateWhereInput = {
       creatorId: userId,
+      ...(ids ? { id: { in: ids } } : {}),
       status: query.status
         ? (query.status as OwnerStatus)
         : { in: [...ownerStatuses] },
       ...(query.type ? { type: query.type as CustomTemplate['type'] } : {}),
     };
     if (
-      pagination.cursor &&
+      !ids && pagination.cursor &&
       !(await this.db.customTemplate.findFirst({
         where: { ...where, id: pagination.cursor },
       }))
@@ -121,13 +133,12 @@ export class TemplatesService {
         code: 'INVALID_FILTER',
         message: 'Invalid cursor',
       });
-    const order = query.sort === 'createdAt' ? 'asc' : 'desc';
     const rows = await this.db.customTemplate.findMany({
       where,
       include: { practiceTarget: targetWithPending },
       orderBy: [{ createdAt: order }, { id: order }],
       take: pagination.limit + 1,
-      ...(pagination.cursor
+      ...(!ids && pagination.cursor
         ? { cursor: { id: pagination.cursor }, skip: 1 }
         : {}),
     });
@@ -217,6 +228,60 @@ export class TemplatesService {
     return this.db.$transaction((tx) =>
       this.createDraft(tx, userId, title, type, content),
     );
+  }
+
+  async createWeakKeyDrill(userId: string, locale: unknown) {
+    if (locale !== 'vi' && locale !== 'en') invalidTemplate('Invalid drill language');
+    const rows = await this.db.$queryRaw<{ key: string }[]>`
+      SELECT lower(stat.key_label) AS key
+      FROM practice_key_stats stat
+      JOIN practice_attempts attempt ON attempt.id = stat.attempt_id
+      JOIN practice_results result ON result.attempt_id = attempt.id
+      WHERE attempt.user_id = ${userId}::uuid AND result.verified
+        AND attempt.ended_at >= now() - INTERVAL '7 days'
+        AND stat.key_label ~ '^[a-zA-Z0-9]$'
+      GROUP BY lower(stat.key_label)
+      HAVING sum(stat.attempts) >= 3 AND sum(stat.mistakes) > 0
+      ORDER BY sum(stat.mistakes)::numeric / sum(stat.attempts) DESC, sum(stat.mistakes) DESC, key
+      LIMIT 5`;
+    const keys = rows.map(({ key }) => key);
+    if (!keys.length) throw new HttpException({
+      code: 'INSUFFICIENT_KEY_STATS', message: 'Complete more practice to build a drill for your weak keys',
+    }, 409);
+    const phrases = keys.map((key, index) => {
+      const next = keys[(index + 1) % keys.length];
+      return [key.repeat(2), key + next + key, 'f' + key + 'j', next + key + next].join(' ');
+    });
+    const fallback = [...phrases, ...phrases.slice().reverse(), ...phrases].join('\n');
+    const text = await this.geminiDrill(userId, locale, keys).catch(() => null) ?? fallback;
+    return this.create(userId, {
+      type: 'TEXT',
+      title: `${locale === 'vi' ? 'Luyện phím' : 'Weak key drill'}: ${keys.join(', ')}`,
+      content: { text },
+    });
+  }
+
+  private async geminiDrill(userId: string, locale: 'vi' | 'en', keys: string[]) {
+    if (process.env.ASSESSMENT_AI_MODE !== 'gemini' || !process.env.GEMINI_MEMBER_API_KEY) return null;
+    const day = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date());
+    const allowed = await this.db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT 1::int AS locked FROM (SELECT pg_advisory_xact_lock(hashtextextended('assessment-coach:drill', 0))) guard`;
+      const [projectUsed, accountUsed] = await Promise.all([
+        tx.assessmentAnalysisReceipt.count({ where: { channel: 'drill', day } }),
+        tx.assessmentAnalysisReceipt.count({ where: { channel: 'drill', day, actorId: userId } }),
+      ]);
+      if (projectUsed >= 20 || accountUsed >= 3) return false;
+      await tx.assessmentAnalysisReceipt.create({ data: {
+        channel: 'drill', day, actorId: userId, key: randomUUID(),
+        fingerprint: createHash('sha256').update(JSON.stringify({ locale, keys })).digest('hex'),
+      } });
+      return true;
+    });
+    if (!allowed) return null;
+    const candidate = await new GeminiCoachProvider().drill(locale, keys);
+    if (candidate.length < 30 || candidate.length > 240 ||
+        !keys.every((key) => candidate.toLowerCase().split(key).length >= 4)) return null;
+    return templateContent({ text: candidate }, 'TEXT').text;
   }
 
   async update(id: string, userId: string, body: unknown) {

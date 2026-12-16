@@ -1,8 +1,8 @@
 import { PageHeading } from '../components/ui/PageHeading';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useContext, useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
-import { ApiError, apiMessage, type Account } from '../auth/auth-api';
-import { useStatusLabel, useT } from '../Locale';
+import { ApiError, apiMessage, apiRequest, type Account } from '../auth/auth-api';
+import { LocaleContext, useStatusLabel, useT } from '../Locale';
 import { HideRequestPanel } from '../moderation/HideRequestPanel';
 import { Plus } from 'lucide-react';
 import { Button } from '../components/ui/Button';
@@ -35,16 +35,20 @@ const templatePath = (id: string) => `/templates/${encodeURIComponent(id)}`;
 
 export function TemplatesPage() {
   const t = useT();
+  const locale = useContext(LocaleContext);
+  const navigate = useNavigate();
   const statusLabel = useStatusLabel();
   const [type, setType] = useState<TemplateType | ''>('');
   const [status, setStatus] = useState<TemplateStatus | ''>('');
   const [sort, setSort] = useState('-createdAt');
+  const [term, setTerm] = useState('');
   const [cursor, setCursor] = useState('');
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [items, setItems] = useState<TemplateSummary[]>([]);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [reload, setReload] = useState(0);
+  const [generating, setGenerating] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -52,6 +56,7 @@ export function TemplatesPage() {
     if (type) query.set('type', type);
     if (status) query.set('status', status);
     if (cursor) query.set('cursor', cursor);
+    if (term) query.set('query', term);
     setLoading(true);
     setError('');
     void listTemplates(query)
@@ -71,7 +76,7 @@ export function TemplatesPage() {
     return () => {
       active = false;
     };
-  }, [type, status, cursor, sort, reload]);
+  }, [type, status, cursor, sort, reload, term]);
 
   function resetPage() {
     setItems([]);
@@ -79,20 +84,43 @@ export function TemplatesPage() {
     setNextCursor(null);
   }
 
+  async function generateDrill() {
+    setGenerating(true);
+    setError('');
+    try {
+      const { data } = await apiRequest<TemplateSummary>('/templates/weak-key-drill', { method: 'POST', body: { locale } });
+      navigate(templatePath(data.id));
+    } catch (cause) {
+      setError(cause instanceof ApiError && cause.code === 'INSUFFICIENT_KEY_STATS' ? t('weakDrillEmpty') : apiMessage(cause));
+    } finally {
+      setGenerating(false);
+    }
+  }
+
   return (
     <section className="page templates-page">
       <PageHeading
         title={t('myTemplates')}
         actions={
+          <>
+          <Button variant="outline" disabled={generating} onClick={() => void generateDrill()}>{t('weakDrill')}</Button>
           <Button asChild>
             <Link to="/templates/new">
               <Plus size={17} aria-hidden="true" />
               {t('newTemplate')}
             </Link>
           </Button>
+          </>
         }
       />
       <div className="template-filters card member-filters">
+        <label>
+          {t('search')}
+          <input type="search" maxLength={100} value={term} onChange={(event) => {
+            resetPage();
+            setTerm(event.target.value);
+          }} />
+        </label>
         <label>
           {t('templateType')}
           <select

@@ -70,6 +70,67 @@ async function mockApi(
   });
 }
 
+test('curriculum keeps the course toolbar, chapter toggles and lesson editor working', async ({
+  page,
+}) => {
+  await mockApi(page, 'ADMIN');
+  const courseId = 'course-1';
+  const sectionId = 'section-1';
+  const items = {
+    courses: [
+      {
+        id: courseId,
+        slug: 'typing',
+        title: 'Gõ cơ bản',
+        locale: 'vi',
+        status: 'PUBLISHED',
+        description: null,
+      },
+    ],
+    sections: [{ id: sectionId, courseId, title: 'Hàng cơ sở', orderIndex: 1 }],
+    lessons: [
+      {
+        id: 'lesson-1',
+        courseId,
+        sectionId,
+        title: 'Phím F và J',
+        slug: 'f-j',
+        courseOrdinal: 1,
+        lessonType: 'KEY_DRILL',
+        status: 'DRAFT',
+      },
+    ],
+  };
+  for (const [resource, rows] of Object.entries(items)) {
+    await page.route(`**/api/v1/admin/${resource}`, (route) =>
+      route.fulfill({ json: { data: { items: rows } } }),
+    );
+  }
+
+  await page.goto('/admin/curriculum');
+  await expect(
+    page.getByRole('heading', { name: 'Giáo trình', exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Tạo khóa học' }),
+  ).toBeVisible();
+  const chapter = page.getByRole('button', { name: /Hàng cơ sở/ });
+  const lessons = page.getByRole('table', { name: 'Hàng cơ sở' });
+  await expect(lessons).toBeVisible();
+  await chapter.click();
+  await expect(chapter).toHaveAttribute('aria-expanded', 'false');
+  await expect(lessons).toHaveCount(0);
+  await chapter.click();
+  await lessons.getByRole('button', { name: 'Chỉnh sửa: Phím F và J' }).click();
+  const editor = page.getByRole('dialog', { name: 'Phím F và J' });
+  await expect(
+    editor.getByRole('button', { name: 'Lưu & Xuất bản ngay' }),
+  ).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(editor).toHaveCount(0);
+  await expect(lessons).toBeVisible();
+});
+
 test('admin login rejects invalid credentials and returns to the requested admin page', async ({
   page,
 }) => {

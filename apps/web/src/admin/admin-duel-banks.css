@@ -1,0 +1,217 @@
+.duel-bank-panel,
+.duel-bank-preview {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+}
+
+.duel-bank-panel {
+  padding: clamp(0.9rem, 2vw, 1.25rem);
+}
+
+.duel-bank-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+}
+
+.duel-bank-table {
+  table-layout: fixed;
+}
+
+.kc-admin-table-wrap:has(> .duel-bank-table) {
+  container-type: inline-size;
+}
+
+.duel-bank-table th.duel-bank-difficulty {
+  width: 25%;
+}
+
+.duel-bank-table th.duel-bank-table-actions {
+  text-align: center;
+}
+
+.duel-bank-table th.duel-bank-kind {
+  width: 23%;
+}
+
+.duel-bank-table th.duel-bank-published {
+  width: 18%;
+}
+
+.duel-bank-table .duel-bank-actions {
+  justify-content: flex-end;
+  flex-wrap: nowrap;
+  gap: 0.5rem;
+}
+
+.duel-bank-table tbody td,
+.duel-bank-table tbody th {
+  padding: 0.45rem 1rem;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+}
+
+.duel-bank-table tbody tr:last-child th {
+  border-bottom: 0;
+}
+
+.duel-bank-sample {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 400;
+}
+
+.duel-bank-table .duel-bank-json {
+  min-width: 2rem;
+}
+
+.duel-bank-count {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.duel-bank-input {
+  display: grid;
+  gap: 0.45rem;
+  min-width: 0;
+}
+
+.duel-bank-panel .notice,
+.duel-bank-editor .notice,
+.duel-bank-panel label,
+.duel-bank-input label,
+.duel-bank-hint,
+.duel-bank-hint p {
+  margin: 0;
+}
+
+.duel-bank-hint {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.duel-bank-hint code {
+  padding: 0.1rem 0.25rem;
+  border-radius: 0.25rem;
+  background: var(--surface-muted);
+  color: var(--text-strong);
+}
+
+.kc-admin-drawer-body > .duel-bank-editor {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: none;
+  min-height: 100%;
+  margin: 0;
+}
+
+.duel-bank-editor .kc-drawer-section {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+}
+
+.duel-bank-editor textarea {
+  flex: 1;
+  min-height: 14rem;
+  line-height: 1.65;
+  resize: vertical;
+}
+
+.duel-bank-editor-note {
+  flex-basis: 100%;
+}
+
+.duel-bank-input input[type='file'] {
+  width: min(100%, 26rem);
+  margin: 0;
+}
+
+.duel-bank-input input::file-selector-button {
+  margin-right: 0.65rem;
+  border: 1px solid var(--border);
+  border-radius: 0.45rem;
+  padding: 0.35rem 0.55rem;
+  background: var(--surface);
+  color: var(--text-strong);
+  font: inherit;
+}
+
+.duel-bank-preview caption {
+  padding-bottom: 0.5rem;
+  color: var(--text-strong);
+  font-weight: 700;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.duel-bank-preview :is(th, td):not(:first-child) {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.duel-bank-actions .ui-button:focus-visible,
+.duel-bank-input input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@container (max-width: 48rem) {
+  .duel-bank-table .duel-bank-json-label {
+    display: none;
+  }
+
+  .duel-bank-table .duel-bank-json {
+    padding-inline: 0.4rem;
+  }
+}
+
+@container (max-width: 34rem) {
+  .duel-bank-table .duel-bank-kind {
+    display: none;
+  }
+
+  .duel-bank-table thead th,
+  .duel-bank-table tbody th,
+  .duel-bank-table tbody td {
+    padding: 0.55rem 0.4rem;
+  }
+
+  .duel-bank-table thead th {
+    white-space: normal;
+    text-transform: none;
+    letter-spacing: normal;
+  }
+
+  .duel-bank-table th.duel-bank-difficulty {
+    width: auto;
+  }
+
+  .duel-bank-table th.duel-bank-published {
+    width: 24%;
+  }
+
+  .duel-bank-table th.duel-bank-table-actions {
+    width: 9rem;
+  }
+
+  .duel-bank-table .duel-bank-actions {
+    gap: 0.25rem;
+  }
+}
+
+@media (max-width: 640px) {
+  .kc-admin-drawer:has(.duel-bank-editor)
+    :is(
+      .kc-admin-dialog-header,
+      .kc-admin-drawer-body,
+      .kc-admin-drawer-footer
+    ) {
+    padding-inline: 1rem;
+  }
+}

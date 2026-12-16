@@ -11,6 +11,8 @@ import { TemplatesModule } from './templates/templates.module';
 import { ExploreModule } from './explore/explore.module';
 import { LeaderboardsModule } from './leaderboards/leaderboards.module';
 import { CatHouseModule } from './cat-house/cat-house.module';
+import { PaymentsModule } from './payments/payments.module';
+import { DuelsModule } from './duels/duels.module';
 
 @Module({
   imports: [
@@ -25,6 +27,8 @@ import { CatHouseModule } from './cat-house/cat-house.module';
     ExploreModule,
     LeaderboardsModule,
     CatHouseModule,
+    PaymentsModule,
+    DuelsModule,
   ],
   controllers: [HealthController],
 })

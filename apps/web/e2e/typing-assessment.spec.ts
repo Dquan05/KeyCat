@@ -91,16 +91,26 @@ for (const expired of [false, true]) {
         return respond(null, 404);
       });
       await page.goto('/typing-assessment');
+      const modes = page.getByRole('navigation', { name: 'Typing tests' });
       await expect(
-        page.getByText('You have no assessment results yet.'),
-      ).toBeVisible();
+        modes.getByRole('link', { name: 'Assessment' }),
+      ).toHaveAttribute('aria-current', 'page');
+      await modes.getByRole('link', { name: 'Speed' }).click();
+      await expect(page).toHaveURL(/\/speed-test$/);
+      await expect(modes.getByRole('link', { name: 'Speed' })).toHaveAttribute(
+        'aria-current',
+        'page',
+      );
+      await modes.getByRole('link', { name: 'Assessment' }).click();
+      await expect(page).toHaveURL(/\/typing-assessment$/);
       await page.getByRole('button', { name: 'Start assessment' }).click();
       const typing = page.getByRole('textbox', { name: 'Typing area' });
-      await typing.click();
+      await page.locator('.kc-typing-area').click();
+      await expect(typing).toBeFocused();
       await page.keyboard.type('abc', { delay: 40 });
       await expect(page).toHaveURL(/\/typing-assessment$/);
       if (expired) {
-        await expect(page.getByRole('status')).toContainText(/expired/i);
+        await expect(page.getByRole('status').filter({ hasText: /attempt expired/i })).toBeVisible();
         await expect(
           page.getByRole('button', { name: 'Start assessment' }),
         ).toBeEnabled();

@@ -7,6 +7,7 @@ import {
 } from './practice.controller';
 import { PracticeService } from './practice.service';
 import { AssessmentAnalysisService } from './assessment-analysis.service';
+import { CoachKnowledgeService } from './coach-knowledge.service';
 import { ProgressModule } from '../progress/progress.module';
 
 @Module({
@@ -16,7 +17,7 @@ import { ProgressModule } from '../progress/progress.module';
     TypingAssessmentController,
     AssessmentAnalysisAdminController,
   ],
-  providers: [PracticeService, AssessmentAnalysisService],
+  providers: [PracticeService, AssessmentAnalysisService, CoachKnowledgeService],
   exports: [PracticeService],
 })
 export class PracticeModule {}

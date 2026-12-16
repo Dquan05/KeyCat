@@ -4,7 +4,8 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { createHash } from 'node:crypto';
-import type { Prisma } from '../generated/prisma/client';
+import { Prisma } from '../generated/prisma/client';
+import { searchMatch, searchPageIds, searchTerm } from '../persistence/search';
 import { PrismaService } from '../persistence/prisma.service';
 
 const uuid =
@@ -157,7 +158,7 @@ export class CatalogService {
   ) {
     const p = page(
       query,
-      ['cursor', 'limit', 'courseId', 'sectionId', 'lessonType'],
+      ['cursor', 'limit', 'courseId', 'sectionId', 'lessonType', 'query'],
       'lessons',
     );
     if (query.courseId) requireUuid(query.courseId);
@@ -167,7 +168,18 @@ export class CatalogService {
       !['INTRO', 'KEY_DRILL', 'REVIEW', 'PRACTICE'].includes(query.lessonType)
     )
       fail('Invalid lessonType');
+    const term = searchTerm(query.query);
+    const ids = term ? await searchPageIds(this.prisma, Prisma.sql`
+      SELECT lesson.id, lesson.course_ordinal
+      FROM lessons lesson JOIN courses course ON course.id = lesson.course_id
+      WHERE lesson.status = 'PUBLISHED' AND lesson.is_active AND course.status = 'PUBLISHED'
+        ${query.courseId ? Prisma.sql`AND lesson.course_id = ${query.courseId}::uuid` : Prisma.empty}
+        ${query.sectionId ? Prisma.sql`AND lesson.section_id = ${query.sectionId}::uuid` : Prisma.empty}
+        ${query.lessonType ? Prisma.sql`AND lesson.lesson_type::text = ${query.lessonType}` : Prisma.empty}
+        AND ${searchMatch(Prisma.sql`lesson.title`, term)}
+    `, Prisma.sql`course_ordinal`, true, p) : null;
     const where: Prisma.LessonWhereInput = {
+      ...(ids ? { id: { in: ids } } : {}),
       status: 'PUBLISHED',
       isActive: true,
       course: { status: 'PUBLISHED' },
@@ -181,7 +193,7 @@ export class CatalogService {
         : {}),
     };
     if (
-      p.cursor &&
+      !ids && p.cursor &&
       !(await this.prisma.lesson.findFirst({
         where: { ...where, id: p.cursor },
       }))
@@ -191,7 +203,7 @@ export class CatalogService {
       where,
       orderBy: [{ courseOrdinal: 'asc' }, { id: 'asc' }],
       take: p.limit + 1,
-      ...(p.cursor ? { cursor: { id: p.cursor }, skip: 1 } : {}),
+      ...(!ids && p.cursor ? { cursor: { id: p.cursor }, skip: 1 } : {}),
       include: {
         practiceTarget: true,
         progress: { where: { userId }, take: 1 },

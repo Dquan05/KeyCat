@@ -6,7 +6,13 @@ import { Card } from '../components/ui/Card';
 import { useT, type Language } from '../Locale';
 import { getAdvice, type Advice } from './assessment-analysis-api';
 
-export function AdviceContent({ advice }: { advice: Advice }) {
+export function AdviceContent({
+  advice,
+  practice = false,
+}: {
+  advice: Advice;
+  practice?: boolean;
+}) {
   const t = useT();
   return (
     <div className="assessment-advice">
@@ -24,18 +30,27 @@ export function AdviceContent({ advice }: { advice: Advice }) {
         {advice.analysis.drills.map((drill) => (
           <li key={drill.title}>
             {drill.title} · {drill.minutes} {t('analysisMinutes')}
-            {advice.lesson && drill.lessonRef === advice.lesson.ref && (
-              <>
-                {' '}
-                ·{' '}
-                <Link to={`/lessons/${encodeURIComponent(advice.lesson.id)}`}>
-                  {advice.lesson.title}
-                </Link>
-              </>
-            )}
+            {!practice &&
+              advice.lesson &&
+              drill.lessonRef === advice.lesson.ref && (
+                <>
+                  {' '}
+                  ·{' '}
+                  <Link to={`/lessons/${encodeURIComponent(advice.lesson.id)}`}>
+                    {advice.lesson.title}
+                  </Link>
+                </>
+              )}
           </li>
         ))}
       </ul>
+      {practice && advice.lesson && (
+        <Button variant="outline" asChild>
+          <Link to={`/lessons/${encodeURIComponent(advice.lesson.id)}`}>
+            {t('assessmentPracticeKeys')} · {advice.lesson.title}
+          </Link>
+        </Button>
+      )}
       {advice.analysis.limitations.map((line) => (
         <p className="muted" key={line}>
           {line}
@@ -94,7 +109,7 @@ export function AssessmentAdvice({ locale }: { locale: Language }) {
         </p>
       )}
       {advice ? (
-        <AdviceContent advice={advice} />
+        <AdviceContent advice={advice} practice />
       ) : (
         <Button disabled={busy} onClick={() => void analyze()}>
           {t(busy ? 'analysisRunning' : 'analysisStart')}

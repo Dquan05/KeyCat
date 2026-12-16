@@ -1,0 +1,327 @@
+.duels-page {
+  display: grid;
+  gap: 1rem;
+}
+
+.duel-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+  gap: 1rem;
+  align-items: start;
+}
+
+.duel-card {
+  padding: clamp(1rem, 3vw, 1.5rem);
+  border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+  border-radius: 1rem;
+  background: var(--surface);
+}
+
+.duel-page-heading h1 {
+  margin-block: 0;
+}
+.duel-page-heading p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+.duel-invite {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  padding: 0.65rem;
+  background: var(--surface-muted);
+  border-radius: 0.65rem;
+}
+.duel-invite strong {
+  font:
+    750 1.05rem 'JetBrains Mono Variable',
+    monospace;
+  letter-spacing: 0.08em;
+}
+.duel-ready {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.duel-ready[data-ready='true'] {
+  color: light-dark(#087447, #65dbaa);
+}
+.duel-room-settings summary,
+.race-keyboard summary {
+  cursor: pointer;
+  font-weight: 650;
+}
+.duel-room-settings[open] summary {
+  margin-bottom: 0.8rem;
+}
+.duel-room-settings > button {
+  margin-top: 0.75rem;
+}
+.duel-search-state {
+  display: grid;
+  gap: 0.35rem;
+  padding: 0.8rem;
+  border-radius: 0.65rem;
+  background: var(--surface-muted);
+}
+.duel-search-state span {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.duel-entry-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: stretch;
+}
+.duel-entry-quick,
+.duel-entry-room {
+  display: grid;
+  align-content: start;
+  gap: 0.8rem;
+}
+.duel-entry-quick {
+  border-color: color-mix(in srgb, var(--accent-warm) 55%, var(--border));
+}
+.duel-entry-grid .duel-card h2,
+.duel-entry-grid .duel-card p {
+  margin: 0;
+}
+.duel-mode-icon {
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 0.75rem;
+  color: var(--text-strong);
+  background: var(--surface-muted);
+}
+.duel-entry-quick .duel-mode-icon {
+  background: color-mix(in srgb, var(--accent-warm) 28%, var(--surface));
+}
+.duel-room-switch {
+  display: flex;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+}
+.duel-room-options {
+  display: grid;
+  gap: 0.8rem;
+}
+.duel-entry-grid .duel-settings {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-bottom: 0;
+}
+.duel-card :is(input, select, textarea) {
+  background: var(--surface-muted);
+}
+.race-main {
+  min-width: 0;
+}
+.race-main[data-finished] .race-timer {
+  font-size: clamp(1.5rem, 3vw, 2.25rem);
+}
+.race-winner {
+  padding: 0.9rem 1rem;
+  border-inline-start: 3px solid var(--accent-warm);
+  border-radius: 0.5rem;
+  background: var(--surface-muted);
+  font-weight: 750;
+}
+.duel-rewards {
+  background: color-mix(in srgb, var(--accent-warm) 10%, var(--surface));
+  padding: 0.75rem;
+  border-radius: 0.6rem;
+  margin-top: 0.8rem;
+}
+.duel-rewards a {
+  margin-inline-start: auto;
+}
+
+.duel-card h2 {
+  margin-block: 0 0.75rem;
+}
+
+.duel-card form,
+.duel-settings,
+.duel-card label {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.duel-settings {
+  margin-bottom: 1rem;
+}
+
+.duel-card button:not(.ui-button),
+.duel-actions button,
+.duel-card input,
+.duel-card select {
+  padding: 0.55em 0.8em;
+  color: inherit;
+  border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
+  border-radius: 0.5rem;
+}
+
+.duel-card button:not(.ui-button),
+.duel-actions button {
+  width: fit-content;
+  cursor: pointer;
+}
+
+.duel-card button:disabled,
+.duel-actions button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.duel-list {
+  list-style: none;
+  margin-block: 0.75rem;
+  padding: 0;
+}
+
+.duel-list li,
+.duel-header,
+.duel-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+}
+
+.duel-list li {
+  padding-block: 0.55rem;
+  border-bottom: 1px solid color-mix(in srgb, currentColor 15%, transparent);
+}
+
+.duel-actions {
+  justify-content: flex-start;
+  align-items: center;
+}
+
+.duel-typing {
+  padding: 1rem;
+  border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
+  border-radius: 0.75rem;
+  font-family: 'JetBrains Mono Variable', monospace;
+  font-size: clamp(1rem, 3.5vw, 1.4rem);
+  line-height: 1.9;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.duel-typing .cursor {
+  outline: 1px solid currentColor;
+  outline-offset: 1px;
+}
+
+.duel-typing .correct {
+  color: light-dark(#087447, #65dbaa);
+}
+
+.duel-typing .wrong,
+.duel-error {
+  color: light-dark(#b72342, #ff9baa);
+}
+
+.race-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(13rem, 1fr);
+  gap: 1rem;
+  align-items: start;
+}
+
+.race-timer {
+  font:
+    700 clamp(2rem, 5vw, 3.75rem) / 1 'JetBrains Mono Variable',
+    monospace;
+  font-variant-numeric: tabular-nums;
+  min-width: 6ch;
+  margin-bottom: 0.75rem;
+}
+
+.race-stage {
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+  animation: race-reveal 0.16s ease-out;
+}
+
+.race-stage textarea {
+  width: 100%;
+  font: inherit;
+  color: inherit;
+  border: 1px solid currentColor;
+  border-radius: 0.6rem;
+  padding: 0.65rem;
+  resize: vertical;
+}
+
+.race-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.race-standings ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.race-standings li {
+  display: grid;
+  gap: 0.25rem;
+  padding: 0.55rem;
+  overflow-wrap: anywhere;
+}
+.race-standings progress {
+  width: 100%;
+}
+.race-standings-actions {
+  margin-top: 0.75rem;
+  padding-top: 0.65rem;
+  border-top: 1px solid var(--border);
+}
+.race-stage-footer {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+.race-stage-footer progress {
+  width: min(14rem, 100%);
+  accent-color: var(--accent-warm);
+}
+.race-keyboard {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.race-keyboard[open] summary {
+  margin-bottom: 0.6rem;
+}
+.race-self {
+  border-inline-start: 3px solid currentColor;
+  background: color-mix(in srgb, currentColor 8%, transparent);
+}
+
+@keyframes race-reveal {
+  from {
+    opacity: 0.5;
+    transform: translateY(3px);
+  }
+}
+@media (max-width: 760px) {
+  .race-layout,
+  .duel-entry-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .race-stage {
+    animation: none;
+  }
+}

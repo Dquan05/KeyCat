@@ -1,5 +1,5 @@
 import * as Dialog from '@radix-ui/react-dialog';
-import { useEffect, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router';
 import type { IconType } from 'react-icons';
 import {
@@ -8,27 +8,34 @@ import {
   TbArrowRight,
   TbArrowUpRight,
   TbBook2,
-  TbCat,
   TbChevronDown,
-  TbClipboardCheck,
   TbCompass,
   TbFileText,
+  TbFlame,
+  TbGift,
   TbHistory,
   TbHome,
   TbKeyboard,
+  TbKey,
   TbLayoutDashboard,
   TbLayoutSidebarLeftCollapse,
   TbLayoutSidebarLeftExpand,
   TbLogout,
   TbMoon,
+  TbPlus,
   TbSettings,
   TbShield,
+  TbShoppingBag,
+  TbStarFilled,
   TbStopwatch,
   TbSun,
   TbTrophy,
   TbUser,
 } from 'react-icons/tb';
-import { useT } from '../Locale';
+import { LocaleContext, useT } from '../Locale';
+import { useShopLoadout } from '../cat-house/shop-context';
+import { RewardCodeDialog } from '../cat-house/RewardCodeDialog';
+import '../cat-house/commerce.css';
 import { adminGroups, adminOverview } from '../admin/admin-navigation';
 import type { Session } from '../RequireSession';
 import { apiRequest, type Account } from '../auth/auth-api';
@@ -42,6 +49,7 @@ type NavigationEntry = {
   label: Label;
   icon: IconType;
   exact?: boolean;
+  alternatePath?: string;
 };
 type ShellProps = {
   session: Account | Session | null;
@@ -58,17 +66,22 @@ const publicNav: NavigationEntry[] = [
   { to: '/', label: 'home', icon: TbHome, exact: true },
   ...community,
 ];
+const shopNavigation = {
+  to: '/cat-house',
+  label: 'catHouse',
+  icon: TbShoppingBag,
+} as const;
 const memberGroups: { title: Label; items: NavigationEntry[] }[] = [
   {
     title: 'navLearning',
     items: [
       { to: '/dashboard', label: 'dashboard', icon: TbLayoutDashboard },
       { to: '/lessons', label: 'lessons', icon: TbBook2 },
-      { to: '/speed-test', label: 'speedTest', icon: TbStopwatch },
       {
-        to: '/typing-assessment',
-        label: 'assessmentTitle',
-        icon: TbClipboardCheck,
+        to: '/speed-test',
+        alternatePath: '/typing-assessment',
+        label: 'typingCheck',
+        icon: TbStopwatch,
       },
     ],
   },
@@ -77,10 +90,12 @@ const memberGroups: { title: Label; items: NavigationEntry[] }[] = [
     items: [
       { to: '/history', label: 'history', icon: TbHistory },
       { to: '/templates', label: 'myTemplates', icon: TbFileText },
-      { to: '/cat-house', label: 'catHouse', icon: TbCat },
     ],
   },
-  { title: 'navCommunity', items: community },
+  {
+    title: 'navCommunity',
+    items: [...community, { to: '/duels', label: 'duels', icon: TbTrophy }],
+  },
 ];
 
 const ambientStars = Array.from({ length: 28 }, (_, index) => ({
@@ -136,11 +151,14 @@ function NavItems({
   compact?: boolean;
 }) {
   const t = useT();
-  return items.map(({ to, label, icon: Icon, exact }) => (
+  const { pathname } = useLocation();
+  return items.map(({ to, label, icon: Icon, exact, alternatePath }) => (
     <NavLink
       to={to}
       key={to}
       end={exact}
+      className={alternatePath === pathname ? 'active' : undefined}
+      aria-current={alternatePath === pathname ? 'page' : undefined}
       title={compact ? t(label) : undefined}
       aria-label={compact ? t(label) : undefined}
       onClick={onNavigate}
@@ -218,6 +236,61 @@ function Appearance({
   );
 }
 
+function TopbarStats() {
+  const t = useT();
+  const locale = useContext(LocaleContext);
+  const { collection } = useShopLoadout();
+  const fmt = new Intl.NumberFormat(locale);
+  const score = collection ? fmt.format(collection.totalScore ?? 0) : '–';
+  const fish = collection ? fmt.format(collection.balance) : '–';
+  const streak = collection ? fmt.format(collection.onlineStreak ?? 0) : '–';
+
+  return (
+    <div className="kc-topbar-stats">
+      <div className="kc-topbar-stat-group">
+        <span
+          className="kc-topbar-stat"
+          role="group"
+          title={t('onlineStreak')}
+          aria-label={`${t('onlineStreak')}: ${streak} ${t('streakDays')}`}
+        >
+          <TbFlame className="kc-topbar-flame" size={17} aria-hidden="true" />
+          <span className="font-mono-typing">{streak}</span>
+          <span className="kc-topbar-streak-unit">{t('streakDays')}</span>
+        </span>
+        <Link
+          to="/leaderboards"
+          className="kc-topbar-stat kc-topbar-stat--score"
+          title={t('accumulatedScore')}
+          aria-label={`${t('accumulatedScore')}: ${score}`}
+        >
+          <span className="kc-topbar-star-icon" aria-hidden="true">
+            <TbStarFilled size={16} />
+          </span>
+          <span className="font-mono-typing">{score}</span>
+        </Link>
+      </div>
+      <div
+        className="kc-topbar-stat kc-topbar-stat--fish"
+        title={t('fishCoins')}
+      >
+        <img
+          src="/brand/fish-coin.png"
+          alt=""
+          className="kc-topbar-fish-icon"
+          aria-hidden="true"
+        />
+        <span className="font-mono-typing" role="group" aria-label={`${t('fishCoins')}: ${fish}`}>
+          {fish}
+        </span>
+        <Link to="/cat-house/payments" className="kc-topbar-topup" aria-label={t('payments')} title={t('payments')}>
+          <TbPlus size={16} aria-hidden="true" />
+        </Link>
+      </div>
+    </div>
+  );
+}
+
 function AccountMenu({
   session,
   onLogout,
@@ -228,6 +301,8 @@ function AccountMenu({
   const t = useT();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState(false);
+  const [redeemOpen, setRedeemOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
   const person = 'username' in session ? session : null;
   const name = person?.displayName || person?.username || t('account');
   const avatar = person?.avatarUrl;
@@ -250,6 +325,7 @@ function AccountMenu({
       <Dialog.Root modal={false}>
         <Dialog.Trigger asChild>
           <Button
+            ref={trigger}
             type="button"
             variant="ghost"
             className="account-trigger"
@@ -283,6 +359,18 @@ function AccountMenu({
               {t('accountSettings')}
             </Link>
           </Dialog.Close>
+          <Dialog.Close asChild>
+            <Link to="/settings/password">
+              <TbKey size={17} aria-hidden="true" />
+              {t('password')}
+            </Link>
+          </Dialog.Close>
+          <Dialog.Close asChild>
+            <Button type="button" variant="ghost" onClick={() => setRedeemOpen(true)}>
+              <TbGift size={17} aria-hidden="true" />
+              {t('redeemRewardCode')}
+            </Button>
+          </Dialog.Close>
           <Button
             type="button"
             variant="ghost"
@@ -299,6 +387,11 @@ function AccountMenu({
           )}
         </Dialog.Content>
       </Dialog.Root>
+      <RewardCodeDialog
+        open={redeemOpen}
+        onOpenChange={setRedeemOpen}
+        restoreFocus={() => trigger.current?.focus()}
+      />
     </div>
   );
 }
@@ -565,19 +658,17 @@ export function WorkspaceShell({
     : memberGroups;
   const label = t(admin ? 'admin' : 'memberNav');
   const sections = groups.flatMap(({ items }) => items);
+  if (!admin) sections.push(shopNavigation);
   const active = sections.find(
-    ({ to, exact }) =>
-      pathname === to || (!exact && pathname.startsWith(to + '/')),
+    ({ to, exact, alternatePath }) =>
+      pathname === alternatePath || pathname === to || (!exact && pathname.startsWith(to + '/')),
   );
-  const title = practicing
-    ? t('practice')
-    : active
-      ? t(active.label)
-      : pathname.startsWith('/settings')
-        ? t('accountSettings')
-        : pathname === '/profile'
-          ? t('profile')
-          : label;
+  let title = active ? t(active.label) : label;
+  if (practicing) title = t('practice');
+  else if (pathname.startsWith('/results/')) title = t('result');
+  else if (pathname === '/cat-house/payments') title = t('payments');
+  else if (pathname.startsWith('/settings')) title = t('accountSettings');
+  else if (pathname === '/profile') title = t('profile');
 
   function toggleSidebar() {
     const next = !collapsed;
@@ -598,6 +689,11 @@ export function WorkspaceShell({
             <NavItems items={items} compact={compact} onNavigate={onNavigate} />
           </div>
         ))}
+        {!admin && (
+          <div className="workspace-nav-store">
+            <NavItems items={[shopNavigation]} compact={compact} onNavigate={onNavigate} />
+          </div>
+        )}
         {admin && (
           <div className="kc-admin-sidebar-footer">
             <Link
@@ -709,6 +805,7 @@ export function WorkspaceShell({
             <span>{title}</span>
           </div>
           <div className="header-tools">
+            {!admin && session && <TopbarStats />}
             <Appearance settings={settings} saveSettings={saveSettings} />
             {session && <AccountMenu session={session} onLogout={onLogout} />}
           </div>

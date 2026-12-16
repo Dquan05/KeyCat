@@ -1,8 +1,10 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
+  HttpException,
   Inject,
   Post,
   Patch,
@@ -124,21 +126,56 @@ export class AuthController {
   }
 
   @Get('google')
-  googleStart(@Res() response: CookieResponse) {
+  async googleStart(
+    @Req() request: RequestContext,
+    @Res() response: CookieResponse,
+  ) {
+    await this.auth.limitGoogleOAuth('start', ipOf(request));
     const { webOrigin } = this.auth.getGoogleConfig();
     const authData = this.auth.buildGoogleAuthUrl();
     if (!authData) {
       response.redirect(`${webOrigin}/login?oauthError=not_configured`);
       return;
     }
-    response.cookie(GOOGLE_STATE_COOKIE, authData.state, {
+    this.setGoogleState(response, authData.state);
+    response.redirect(authData.url);
+  }
+
+  private setGoogleState(response: CookieResponse, state: string) {
+    response.cookie(GOOGLE_STATE_COOKIE, state, {
       httpOnly: true,
       sameSite: 'lax',
       secure: process.env.WEB_ORIGIN?.startsWith('https://') || false,
       path: '/api/v1/auth/google',
       maxAge: 10 * 60_000,
     });
-    response.redirect(authData.url);
+  }
+
+  @Post('google/link')
+  @HttpCode(200)
+  @UseGuards(AccessGuard)
+  async googleLinkStart(
+    @Req() request: RequestContext,
+    @Res({ passthrough: true }) response: CookieResponse,
+  ) {
+    await this.auth.limitGoogleOAuth('start', ipOf(request));
+    const { sessionId, emailVerified } = request.principal!;
+    if (!emailVerified)
+      throw authError(
+        403,
+        'EMAIL_UNVERIFIED',
+        'Verify your email before linking Google',
+      );
+    if (!sessionId) throw authError(401, 'AUTH_INVALID', 'Session required');
+    const authData = this.auth.buildGoogleAuthUrl(sessionId);
+    if (!authData)
+      throw authError(
+        503,
+        'GOOGLE_OAUTH_NOT_CONFIGURED',
+        'Google login is not configured',
+      );
+    this.setGoogleState(response, authData.state);
+    return envelope({ url: authData.url }, request);
   }
 
   @Get('google/callback')
@@ -151,16 +188,37 @@ export class AuthController {
     const { webOrigin } = this.auth.getGoogleConfig();
     const expectedState = request.cookies?.[GOOGLE_STATE_COOKIE];
     response.clearCookie(GOOGLE_STATE_COOKIE, { path: '/api/v1/auth/google' });
-    if (!code || !state || !expectedState || state !== expectedState) {
-      response.redirect(`${webOrigin}/login?oauthError=failed`);
+    const linkSessionId =
+      expectedState && this.auth.verifyGoogleLinkState(expectedState);
+    const failurePage = linkSessionId ? '/profile' : '/login';
+    await this.auth.limitGoogleOAuth('callback', ipOf(request));
+    if (
+      typeof code !== 'string' ||
+      !code ||
+      !expectedState ||
+      state !== expectedState ||
+      (!linkSessionId && !/^[0-9a-f]{64}$/.test(expectedState))
+    ) {
+      response.redirect(`${webOrigin}${failurePage}?oauthError=failed`);
       return;
     }
     try {
+      if (linkSessionId) {
+        await this.auth.linkGoogleWithCode(linkSessionId, code);
+        response.redirect(`${webOrigin}/profile?oauthLinked=1`);
+        return;
+      }
       const { refreshToken } = await this.auth.loginWithGoogleCode(code);
       response.cookie(COOKIE_NAME, refreshToken, cookieOptions());
       response.redirect(`${webOrigin}/dashboard`);
-    } catch {
-      response.redirect(`${webOrigin}/login?oauthError=failed`);
+    } catch (error) {
+      const code =
+        error instanceof HttpException
+          ? (error.getResponse() as { code?: string }).code
+          : undefined;
+      const reason =
+        code === 'OAUTH_LINK_REQUIRED' ? 'link_required' : 'failed';
+      response.redirect(`${webOrigin}${failurePage}?oauthError=${reason}`);
     }
   }
 
@@ -256,9 +314,23 @@ export class MeController {
   async password(
     @Body() body: ChangePasswordDto,
     @Req() request: RequestContext,
+    @Res({ passthrough: true }) response: CookieResponse,
   ) {
+    const { userId, sessionId } = request.principal!;
+    const { refreshToken, ...data } = await this.auth.changePassword(
+      userId,
+      sessionId!,
+      body,
+    );
+    response.cookie(COOKIE_NAME, refreshToken, cookieOptions());
+    return envelope(data, request);
+  }
+
+  @Delete('oauth/google')
+  @UseGuards(AccessGuard)
+  async unlinkGoogle(@Req() request: RequestContext) {
     return envelope(
-      await this.auth.changePassword(request.principal!.userId, body),
+      await this.auth.unlinkGoogle(request.principal!.userId),
       request,
     );
   }

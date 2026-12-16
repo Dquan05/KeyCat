@@ -3,8 +3,10 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import type { Prisma } from '../generated/prisma/client';
+import { Prisma } from '../generated/prisma/client';
+import { searchMatch, searchPageIds, searchTerm } from '../persistence/search';
 import { page } from '../catalog/catalog.service';
+import { isProjectImage, requireMediaAssets } from '../media/media-paths';
 import { PrismaService } from '../persistence/prisma.service';
 import {
   boolean,
@@ -189,21 +191,22 @@ export class AdminOperationsService {
     const role = query.role
       ? choice(query.role, 'role', ['MEMBER', 'ADMIN'] as const)
       : undefined;
-    const term = query.query ? string(query.query, 'query', 100) : undefined;
+    const term = searchTerm(query.query);
+    const ids = term ? await searchPageIds(this.db, Prisma.sql`
+      SELECT id, created_at FROM users
+      WHERE (${searchMatch(Prisma.sql`username`, term)}
+        OR ${searchMatch(Prisma.sql`display_name`, term)}
+        OR ${searchMatch(Prisma.sql`email`, term)})
+      ${status ? Prisma.sql`AND status::text = ${status}` : Prisma.empty}
+      ${role ? Prisma.sql`AND role::text = ${role}` : Prisma.empty}
+    `, Prisma.sql`created_at`, false, p) : null;
     const where: Prisma.UserWhereInput = {
       ...(status ? { status } : {}),
       ...(role ? { role } : {}),
-      ...(term
-        ? {
-            OR: [
-              { username: { contains: term, mode: 'insensitive' } },
-              { email: { contains: term, mode: 'insensitive' } },
-            ],
-          }
-        : {}),
+      ...(ids ? { id: { in: ids } } : {}),
     };
     if (
-      p.cursor &&
+      !ids && p.cursor &&
       !(await this.db.user.findFirst({ where: { ...where, id: p.cursor } }))
     )
       throw new BadRequestException({
@@ -214,7 +217,7 @@ export class AdminOperationsService {
       where,
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: p.limit + 1,
-      ...(p.cursor ? { cursor: { id: p.cursor }, skip: 1 } : {}),
+      ...(!ids && p.cursor ? { cursor: { id: p.cursor }, skip: 1 } : {}),
       select: userSelect,
     });
     const hasMore = rows.length > p.limit;
@@ -418,11 +421,7 @@ export class AdminOperationsService {
     if (!partial || 'title' in data) result.title = string(data.title, 'title');
     if (!partial || 'imageUrl' in data) {
       const imageUrl = string(data.imageUrl, 'imageUrl', 2048);
-      if (
-        !/^(?:\/assets|\/(?:api\/)?v1\/uploads)\/[a-zA-Z0-9/_-]+\.(?:png|jpg|jpeg|webp|svg|gif)$/.test(
-          imageUrl,
-        )
-      )
+      if (!isProjectImage(imageUrl))
         invalid('Banner image must use an internal asset path');
       result.imageUrl = imageUrl;
     }
@@ -464,6 +463,7 @@ export class AdminOperationsService {
     )
       invalid('Invalid banner window');
     return this.db.$transaction(async (tx) => {
+      await requireMediaAssets(tx, [data.imageUrl]);
       const row = await tx.banner.create({ data });
       await this.audit(
         tx,
@@ -500,6 +500,7 @@ export class AdminOperationsService {
           ? before.publishedTo
           : (change.publishedTo as Date | null);
       if (from && to && from >= to) invalid('Invalid banner window');
+      await requireMediaAssets(tx, [change.imageUrl]);
       const row = await tx.banner.update({ where: { id }, data: change });
       await this.audit(
         tx,

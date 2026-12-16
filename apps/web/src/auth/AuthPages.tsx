@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from 'react';
 import { TbBrandGoogle } from 'react-icons/tb';
 import {
   Link,
@@ -13,6 +19,7 @@ import { Input } from '../components/ui/Input';
 import { useToast } from '../components/ui/Toast';
 import { useT } from '../Locale';
 import {
+  apiRequest,
   authMessage,
   changePassword,
   forgotPassword,
@@ -57,12 +64,7 @@ function AuthSplitLayout({
     return (
       <section className="kc-admin-auth">
         <div className="kc-auth-card">
-          <img
-            src="/brand/logo-tron.png"
-            width="48"
-            height="48"
-            alt="KeyCat"
-          />
+          <img src="/brand/logo-tron.png" width="48" height="48" alt="KeyCat" />
           <h1>{title}</h1>
           {children}
           {footer && <div className="kc-auth-footer">{footer}</div>}
@@ -157,9 +159,11 @@ export function LoginPage({
     error ||
     (oauthError === 'not_configured'
       ? t('authGoogleNotConfigured')
-      : oauthError
-        ? t('authGoogleFailed')
-        : '');
+      : oauthError === 'link_required'
+        ? t('authGoogleLinkRequired')
+        : oauthError
+          ? t('authGoogleFailed')
+          : '');
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -177,6 +181,11 @@ export function LoginPage({
       });
       if (admin) {
         navigate(adminDestination, { replace: true });
+        return;
+      }
+      const duelInvite: unknown = location.state?.duelInvite;
+      if (typeof duelInvite === 'string' && /^[a-f0-9]{10}$/i.test(duelInvite)) {
+        navigate(`/duels?invite=${duelInvite}`, { replace: true });
         return;
       }
       const exploreReturn: unknown = location.state?.exploreReturn;
@@ -518,22 +527,41 @@ export function ResetPasswordPage() {
   );
 }
 
-export function ChangePasswordPage({ onChanged }: { onChanged: () => void }) {
+export function ChangePasswordPage() {
   const t = useT();
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [hasPassword, setHasPassword] = useState<boolean>();
   const navigate = useNavigate();
+  const toast = useToast();
+
+  useEffect(() => {
+    let active = true;
+    apiRequest<Account>('/me')
+      .then(({ data }) => {
+        if (active) setHasPassword(data.hasPassword !== false);
+      })
+      .catch((cause) => {
+        if (active) setError(authMessage(cause));
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     setError('');
     setLoading(true);
     try {
-      await changePassword(currentPassword, newPassword);
-      onChanged();
-      navigate('/login');
+      await changePassword(
+        hasPassword ? currentPassword : undefined,
+        newPassword,
+      );
+      toast.show({ type: 'success', title: t('passwordUpdated') });
+      navigate('/profile');
     } catch (reason) {
       setError(authMessage(reason));
     } finally {
@@ -543,18 +571,24 @@ export function ChangePasswordPage({ onChanged }: { onChanged: () => void }) {
 
   return (
     <section className="page narrow auth-page">
-      <h1>{t('password')}</h1>
-      <p className="muted">{t('passwordChangedHint')}</p>
+      <h1>{t(hasPassword === false ? 'setPassword' : 'password')}</h1>
+      {hasPassword === undefined && !error && (
+        <p role="status">{t('loading')}</p>
+      )}
       <form className="card kc-modern-form" onSubmit={submit}>
-        <label htmlFor="current-password">{t('currentPassword')}</label>
-        <Input
-          id="current-password"
-          type="password"
-          autoComplete="current-password"
-          required
-          value={currentPassword}
-          onChange={(event) => setCurrentPassword(event.target.value)}
-        />
+        {hasPassword && (
+          <>
+            <label htmlFor="current-password">{t('currentPassword')}</label>
+            <Input
+              id="current-password"
+              type="password"
+              autoComplete="current-password"
+              required
+              value={currentPassword}
+              onChange={(event) => setCurrentPassword(event.target.value)}
+            />
+          </>
+        )}
         <label htmlFor="new-password">{t('newPasswordLength')}</label>
         <Input
           id="new-password"
@@ -567,8 +601,14 @@ export function ChangePasswordPage({ onChanged }: { onChanged: () => void }) {
           onChange={(event) => setNewPassword(event.target.value)}
         />
         {error && <Notice message={error} error />}
-        <Button type="submit" variant="accent" disabled={loading}>
-          {loading ? t('loading') : t('password')}
+        <Button
+          type="submit"
+          variant="accent"
+          disabled={loading || hasPassword === undefined}
+        >
+          {loading
+            ? t('loading')
+            : t(hasPassword === false ? 'setPassword' : 'password')}
         </Button>
       </form>
     </section>

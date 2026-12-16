@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
@@ -20,6 +21,7 @@ export type ShopItemDto = {
   price: number;
   config: Record<string, unknown>;
   owned: boolean;
+  proLocked?: boolean;
 };
 
 export type LegacyAvatarDto = {
@@ -32,6 +34,9 @@ export type LegacyAvatarDto = {
 
 export type ShopCollection = {
   balance: number;
+  totalScore?: number;
+  totalStars?: number;
+  onlineStreak?: number;
   avatarUrl: string;
   avatars: LegacyAvatarDto[];
   items?: ShopItemDto[];
@@ -52,6 +57,7 @@ type ShopContextValue = {
   themeMode: 'light' | 'dark';
   refreshShop: () => Promise<void>;
   applyCollection: (next: ShopCollection) => void;
+  applyBalance: (balance: number) => void;
 };
 
 const ShopContext = createContext<ShopContextValue>({
@@ -63,6 +69,14 @@ const ShopContext = createContext<ShopContextValue>({
   themeMode: 'light',
   refreshShop: async () => {},
   applyCollection: () => {},
+  applyBalance: () => {},
+});
+
+const vietnamDay = new Intl.DateTimeFormat('sv-SE', {
+  timeZone: 'Asia/Ho_Chi_Minh',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
 });
 
 const CUSTOM_THEME_VARS = [
@@ -128,14 +142,18 @@ export function ShopLoadoutProvider({
   children: ReactNode;
 }) {
   const [collection, setCollection] = useState<ShopCollection | null>(null);
+  const lastDay = useRef('');
 
   const refreshShop = useCallback(async () => {
     if (!signedIn) {
+      lastDay.current = '';
       setCollection(null);
       return;
     }
     try {
+      const day = vietnamDay.format(new Date());
       const { data } = await apiRequest<ShopCollection>('/me/cat-house');
+      lastDay.current = day;
       setCollection(data);
     } catch {
       // Gracefully ignore when CatHouse API is not mocked/available.
@@ -144,7 +162,22 @@ export function ShopLoadoutProvider({
 
   useEffect(() => {
     void refreshShop();
-  }, [refreshShop]);
+    if (!signedIn) return;
+    const refreshOnNewDay = () => {
+      if (!document.hidden && lastDay.current !== vietnamDay.format(new Date()))
+        void refreshShop();
+    };
+    document.addEventListener('visibilitychange', refreshOnNewDay);
+    const timer = window.setInterval(refreshOnNewDay, 60_000);
+    return () => {
+      document.removeEventListener('visibilitychange', refreshOnNewDay);
+      window.clearInterval(timer);
+    };
+  }, [refreshShop, signedIn]);
+
+  const applyBalance = useCallback((balance: number) => {
+    setCollection((current) => (current ? { ...current, balance } : current));
+  }, []);
 
   const items = collection?.items ?? [];
   const equipped = collection?.equipped;
@@ -152,8 +185,7 @@ export function ShopLoadoutProvider({
   const equippedTappo = useMemo(
     () =>
       items.find(
-        (item) =>
-          item.category === 'TAPPO' && item.key === equipped?.tappoKey,
+        (item) => item.category === 'TAPPO' && item.key === equipped?.tappoKey,
       ) ?? null,
     [items, equipped?.tappoKey],
   );
@@ -161,8 +193,7 @@ export function ShopLoadoutProvider({
   const equippedPaws = useMemo(
     () =>
       items.find(
-        (item) =>
-          item.category === 'PAWS' && item.key === equipped?.pawsKey,
+        (item) => item.category === 'PAWS' && item.key === equipped?.pawsKey,
       ) ?? null,
     [items, equipped?.pawsKey],
   );
@@ -170,8 +201,7 @@ export function ShopLoadoutProvider({
   const equippedTheme = useMemo(
     () =>
       items.find(
-        (item) =>
-          item.category === 'THEME' && item.key === equipped?.themeKey,
+        (item) => item.category === 'THEME' && item.key === equipped?.themeKey,
       ) ?? null,
     [items, equipped?.themeKey],
   );
@@ -196,6 +226,7 @@ export function ShopLoadoutProvider({
       themeMode,
       refreshShop,
       applyCollection: setCollection,
+      applyBalance,
     }),
     [
       collection,
@@ -205,6 +236,7 @@ export function ShopLoadoutProvider({
       activeThemeBackgroundUrl,
       themeMode,
       refreshShop,
+      applyBalance,
     ],
   );
 

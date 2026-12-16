@@ -176,7 +176,7 @@ test(
           await create({
             title: 'Text',
             type: 'TEXT',
-            content: { text: 'é'.repeat(20) },
+            content: { text: '🙂'.repeat(20) },
           })
         ).status,
         422,
