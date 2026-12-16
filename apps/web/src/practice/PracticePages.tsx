@@ -271,10 +271,30 @@ export function PracticePage({
         height: Math.max(22, cursorEl.offsetHeight - 4),
         visible: true,
       });
+      const pad = 28;
+      const cursorTop = cursorEl.offsetTop;
+      const cursorBottom = cursorTop + cursorEl.offsetHeight;
+      if (cursorTop < area.scrollTop + pad) {
+        area.scrollTo({
+          top: Math.max(0, cursorTop - pad),
+          behavior: 'smooth',
+        });
+      } else if (cursorBottom > area.scrollTop + area.clientHeight - pad) {
+        area.scrollTo({
+          top: Math.max(0, cursorBottom - area.clientHeight + pad),
+          behavior: 'smooth',
+        });
+      }
     } else {
       setCaret((prev) => ({ ...prev, visible: false }));
     }
-  }, [state.cursor, serverStatus, settings.fontSize, settings.typingFont]);
+  }, [
+    state.cursor,
+    serverStatus,
+    settings.fontSize,
+    settings.typingFont,
+    showKeyboard,
+  ]);
 
   useEffect(() => {
     if (!stored) {
@@ -721,6 +741,10 @@ export function PracticePage({
   const isIntro = stored.attempt.content.kind === 'INTRO';
   const preview = metrics(state);
   const targetText = stored.attempt.content.text;
+  const speedTest = stored.attempt.mode === 'SPEED_TIME' || stored.attempt.mode === 'SPEED_WORDS';
+  const wordsRemaining = stored.attempt.mode === 'SPEED_WORDS'
+    ? (targetText.slice(state.cursor).match(/\S+/g)?.length ?? 0)
+    : null;
   const visibleStart = Math.max(0, state.cursor - 80);
   const visibleText = targetText.slice(
     visibleStart,
@@ -819,7 +843,7 @@ export function PracticePage({
           </div>
         </div>
       ) : (
-        <div className="kc-practice-layout">
+        <div className={`kc-practice-layout${speedTest ? ' is-speed-test' : ''}`}>
           {/* LEFT VERTICAL COMPACT METRICS RAIL */}
           <aside
             className="kc-metrics-rail"
@@ -846,20 +870,20 @@ export function PracticePage({
                 <dt>
                   <TbStopwatch size={15} aria-hidden="true" />
                   <span>
-                    {t(remaining === null ? 'timeElapsed' : 'timeRemaining')}
+                    {t(wordsRemaining !== null ? 'speedWordsRemaining' : remaining === null ? 'timeElapsed' : 'timeRemaining')}
                   </span>
                 </dt>
                 <dd className="font-mono-typing">
-                  {remaining ?? Math.floor(clock / 1000)}s
+                  {wordsRemaining ?? `${remaining ?? Math.floor(clock / 1000)}s`}
                 </dd>
               </div>
-              <div className="kc-metric-combo">
+              {!speedTest && <div className="kc-metric-combo">
                 <dt>
                   <TbFlame size={15} aria-hidden="true" />
                   <span>{t('practiceCombo')}</span>
                 </dt>
                 <dd className="font-mono-typing">{combo}</dd>
-              </div>
+              </div>}
             </dl>
           </aside>
 

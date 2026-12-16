@@ -6,6 +6,7 @@ const { PrismaClient } = require('../dist/generated/prisma/client.js');
 const {
   LeaderboardsService,
 } = require('../dist/leaderboards/leaderboards.service.js');
+const { ProgressService } = require('../dist/progress/progress.service.js');
 
 const testUrl = process.env.TEST_DATABASE_URL;
 const isolated =
@@ -102,7 +103,7 @@ test(
             data: { currentContentVersionId: speedVersion.id },
           });
           async function finish(player, content, mode, stats) {
-            return tx.practiceAttempt.create({
+            const attempt = await tx.practiceAttempt.create({
               data: {
                 userId: player.id,
                 targetId: content.targetId,
@@ -125,6 +126,12 @@ test(
                 },
               },
             });
+            if (mode === 'LESSON') {
+              await new ProgressService(tx).recordLesson(
+                tx, player.id, lesson.id, attempt.id, stats.score, stats.stars, 30, true, now, 1000,
+              );
+            }
+            return attempt;
           }
           for (const [i, player] of players.entries()) {
             await finish(player, lessonVersion, 'LESSON', {

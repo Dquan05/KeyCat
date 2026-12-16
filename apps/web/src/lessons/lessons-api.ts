@@ -43,14 +43,17 @@ export function getLessons({
   cursor,
   lessonType,
   courseId,
+  term,
 }: {
   cursor?: string;
   lessonType?: string;
   courseId?: string;
+  term?: string;
 } = {}) {
   const query = new URLSearchParams({ limit: '50' });
   if (cursor) query.set('cursor', cursor);
   if (lessonType) query.set('lessonType', lessonType);
   if (courseId) query.set('courseId', courseId);
+  if (term) query.set('query', term);
   return apiRequest<{ items: Lesson[] }>('/lessons?' + query);
 }

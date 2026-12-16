@@ -37,6 +37,7 @@ type Stats = {
   attemptsCompleted: number;
   lessonsPracticed: number;
   lessonsPassed: number;
+  lessonStreak?: number;
   totalActiveMs: number;
   averageWpm: number | null;
   averageFirstTryAccuracy: number | null;
@@ -511,6 +512,7 @@ export function DashboardPage({ theme }: { theme: 'light' | 'dark' }) {
   return (
     <section className="page dashboard-page">
       <PageHeading title={t('dashboard')} />
+      {stats && <p>{t('lessonStreak')} · <strong>{number.format(stats.lessonStreak ?? 0)}</strong> {t('lessonStreakDays')}</p>}
 
       {/* HERO CARD WITH 3D TILT & THEME-REACTIVE ART */}
       <Card

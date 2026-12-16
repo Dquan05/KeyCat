@@ -1,0 +1,153 @@
+.typing-check-page {
+  width: min(100%, 60rem);
+  margin-inline: auto;
+  display: grid;
+  gap: 1rem;
+}
+.typing-check-navigation {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  padding: 0.3rem;
+  width: fit-content;
+  max-width: 100%;
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+  border-radius: 0.85rem;
+}
+.typing-check-navigation a {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.55rem 0.85rem;
+  color: var(--muted);
+  text-decoration: none;
+  font-weight: 700;
+  border: 1px solid transparent;
+  border-radius: 0.65rem;
+}
+.typing-check-navigation a.active {
+  border-color: var(--border);
+  background: var(--surface);
+  color: var(--text-strong);
+}
+.typing-check-card {
+  padding: clamp(1rem, 2.5vw, 1.45rem);
+}
+.typing-check-card-heading,
+.typing-check-actions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+}
+.typing-check-card-heading {
+  margin-bottom: 0.85rem;
+}
+.typing-check-card-heading h2 {
+  font-size: 1.05rem;
+  margin: 0;
+}
+.typing-check-card-heading :is(time, span) {
+  font-size: 0.88rem;
+  color: var(--muted);
+}
+.typing-check-actions {
+  justify-content: flex-start;
+}
+.typing-speed-config,
+.typing-assessment-panel {
+  display: grid;
+  gap: 1rem;
+}
+.typing-speed-config .kc-speed-section {
+  margin: 0;
+}
+.typing-speed-config .notice,
+.typing-assessment-start p {
+  margin-block: 0;
+}
+.typing-assessment-metrics {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.25rem), 1fr));
+  gap: 0.6rem;
+}
+.typing-assessment-metrics > div {
+  background: var(--surface-muted);
+  border-radius: 0.65rem;
+  padding: 0.8rem;
+}
+.typing-assessment-metrics dt {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+.typing-assessment-metrics dd {
+  margin: 0.2rem 0 0;
+  color: var(--text-strong);
+  font-size: 1.45rem;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+}
+.typing-assessment-metrics .typing-assessment-best {
+  font-size: 0.75rem;
+  font-weight: 550;
+  color: var(--muted);
+}
+.typing-weak-keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.typing-weak-keys li {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.35rem 0.55rem;
+  border: 1px solid var(--border);
+  border-radius: 0.6rem;
+}
+.typing-weak-keys kbd {
+  min-width: 1.7rem;
+  text-align: center;
+  padding: 0.12rem 0.3rem;
+  background: var(--surface-muted);
+  border-radius: 0.35rem;
+  font-weight: 750;
+}
+.typing-weak-keys span {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.typing-assessment-start {
+  display: grid;
+  justify-items: start;
+  gap: 0.75rem;
+}
+.typing-speed-reward {
+  display: inline-flex;
+  margin-block-start: 0.65rem;
+}
+.kc-practice-layout.is-speed-test {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 0.65rem;
+}
+.is-speed-test .kc-metrics-rail {
+  position: static;
+}
+.is-speed-test .kc-vertical-metrics {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.is-speed-test .kc-vertical-metrics dt {
+  flex-direction: row;
+  justify-content: center;
+}
+.is-speed-test .kc-practice-center {
+  min-height: max(27rem, calc(100dvh - 9rem));
+  height: auto;
+}

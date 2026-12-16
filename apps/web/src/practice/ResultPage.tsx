@@ -6,7 +6,8 @@ import {
   TbRotateClockwise,
 } from 'react-icons/tb';
 import { Link, useParams } from 'react-router';
-import { apiMessage } from '../auth/auth-api';
+import { apiMessage, apiRequest } from '../auth/auth-api';
+import type { SpeedConfig } from '../speed/SpeedPage';
 import { CountUp, TappoAvatar } from '../cat-house/TappoAvatar';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
@@ -75,12 +76,35 @@ export function ResultPage({ avatarUrl }: { avatarUrl?: string | null }) {
   const statusLabel = useStatusLabel();
   const { attemptId = '' } = useParams();
   const [data, setData] = useState<AttemptRead | null>(null);
+  const [speedConfig, setSpeedConfig] = useState<SpeedConfig>();
   const [nextLesson, setNextLesson] = useState<Lesson | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [retrying, setRetrying] = useState(false);
   const [startingNext, setStartingNext] = useState(false);
   const stored = readStored(attemptId);
+  const speed = data?.mode === 'SPEED_TIME' || data?.mode === 'SPEED_WORDS';
+  const speedTarget = speed ? data?.targetId : undefined;
+  const speedMode = data?.mode === 'SPEED_TIME' ? 'TIME' : 'WORDS';
+  useEffect(() => {
+    if (!speedTarget) return;
+    let current = true;
+    void apiRequest<{ items: SpeedConfig[] }>('/speed-test/configs')
+      .then(({ data: configs }) => {
+        if (current)
+          setSpeedConfig(
+            configs.items.find(
+              (config) =>
+                config.practiceTargetId === speedTarget &&
+                config.mode === speedMode,
+            ),
+          );
+      })
+      .catch(() => undefined);
+    return () => {
+      current = false;
+    };
+  }, [speedTarget, speedMode]);
 
   async function load() {
     setLoading(true);
@@ -155,10 +179,40 @@ export function ResultPage({ avatarUrl }: { avatarUrl?: string | null }) {
 
   const celebrated =
     data?.status === 'COMPLETED' && data.result?.verified ? data.result : null;
+  const earnedFish =
+    (celebrated?.fishEarned ?? 0) +
+    (celebrated?.dailyFishEarned ?? 0) +
+    (celebrated?.speedRecordFishEarned ?? 0);
+  const currentSpeedConfig =
+    speedConfig?.practiceTargetId === speedTarget &&
+    speedConfig?.mode === speedMode
+      ? speedConfig
+      : undefined;
+  const speedPreset =
+    stored?.attempt.configSnapshot.preset ??
+    (data?.mode === 'SPEED_TIME'
+      ? currentSpeedConfig?.timeLimitSec
+      : currentSpeedConfig?.wordTarget);
+  const ranking = new URLSearchParams({ boardKey: 'SPEED_TEST' });
+  if (currentSpeedConfig) ranking.set('speedConfigId', currentSpeedConfig.id);
+  const playedConfig = stored?.attempt.configSnapshot ?? currentSpeedConfig;
+  const speedLabel = [
+    speedPreset
+      ? `${speedPreset} ${t(data?.mode === 'SPEED_TIME' ? 'secondsUnit' : 'wordsUnit')}`
+      : t(data?.mode === 'SPEED_TIME' ? 'time' : 'words'),
+    playedConfig?.punctuationEnabled && t('punctuation'),
+    playedConfig?.numbersEnabled && t('numbers'),
+  ]
+    .filter(Boolean)
+    .join(' · ');
 
   return (
     <section className="page">
-      <PageHeading title={t('result')} />
+      {speed ? (
+        <h1 className="sr-only">{t('result')}</h1>
+      ) : (
+        <PageHeading title={t('result')} />
+      )}
       {loading && <p role="status">{t('loadingResult')}</p>}
       {error && (
         <div className="notice notice-error" role="alert">
@@ -175,7 +229,7 @@ export function ResultPage({ avatarUrl }: { avatarUrl?: string | null }) {
       )}
       {data && !loading && (
         <>
-          {celebrated && (
+          {celebrated && !speed && (
             <Card as="section" className="tappo-result">
               <TappoAvatar avatarUrl={avatarUrl} pose="celebrate" />
               <div>
@@ -210,10 +264,10 @@ export function ResultPage({ avatarUrl }: { avatarUrl?: string | null }) {
                     </div>
                   )}
                 </dl>
-                {celebrated.fishEarned ? (
+                {earnedFish ? (
                   <Link to="/cat-house" className="tappo-result__reward">
-                    <TbFish size={18} aria-hidden="true" />+
-                    {celebrated.fishEarned} {t('fish')} · {t('catHouse')}
+                    <TbFish size={18} aria-hidden="true" />+{earnedFish}{' '}
+                    {t('fish')} · {t('catHouse')}
                   </Link>
                 ) : null}
               </div>
@@ -223,7 +277,28 @@ export function ResultPage({ avatarUrl }: { avatarUrl?: string | null }) {
             {t('status')}: <strong>{statusLabel(data.status)}</strong>
           </p>
           {data.result ? (
-            <ResultView result={data.result} showScore={!celebrated} />
+            speed ? (
+              <Card
+                as="section"
+                className="typing-check-card typing-speed-result"
+              >
+                <div className="typing-check-card-heading">
+                  <h2>{t('typingCheckSpeed')}</h2>
+                  <span>{speedLabel}</span>
+                </div>
+                <ResultView result={data.result} showScore={false} />
+                {!data.result.eligibleForRanking && (
+                  <p className="muted">{t('speedUnrankedResult')}</p>
+                )}
+                {earnedFish > 0 && (
+                  <Link to="/cat-house" className="typing-speed-reward">
+                    +{earnedFish} {t('fishCoins')}
+                  </Link>
+                )}
+              </Card>
+            ) : (
+              <ResultView result={data.result} showScore={!celebrated} />
+            )
           ) : (
             <p className="empty-state">{t('noOfficial')}</p>
           )}
@@ -231,12 +306,14 @@ export function ResultPage({ avatarUrl }: { avatarUrl?: string | null }) {
             {!data.publicTemplateId && (
               <Button
                 type="button"
-                variant="outline"
+                variant={speed ? 'accent' : 'outline'}
                 disabled={retrying || startingNext || !deviceSupported()}
                 onClick={() => void retry()}
               >
                 <TbRotateClockwise size={17} aria-hidden="true" />
-                {retrying ? t('loading') : t('retryPractice')}
+                {retrying
+                  ? t('loading')
+                  : t(speed ? 'speedRetryConfig' : 'retryPractice')}
               </Button>
             )}
 
@@ -265,7 +342,14 @@ export function ResultPage({ avatarUrl }: { avatarUrl?: string | null }) {
               </Button>
             )}
 
-            {data.publicTemplateId ? (
+            {speed && currentSpeedConfig && (
+              <Link to={`/leaderboards?${ranking}`}>
+                {t('speedViewLeaderboard')}
+              </Link>
+            )}
+            {speed ? (
+              <Link to="/speed-test">{t('typingCheck')}</Link>
+            ) : data.publicTemplateId ? (
               <Link
                 to={`/explore/${encodeURIComponent(data.publicTemplateId)}`}
               >

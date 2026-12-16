@@ -8,6 +8,7 @@ import {
 import type { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../persistence/prisma.service';
 import { requireUuid } from '../catalog/catalog.service';
+import { CoachKnowledgeService } from './coach-knowledge.service';
 import { ASSESSMENT_SCORING_VERSION } from './typing-assessment';
 import {
   coachMetrics,
@@ -82,15 +83,22 @@ export class AssessmentAnalysisService
   implements OnModuleInit, OnModuleDestroy
 {
   private cleanup?: ReturnType<typeof setInterval>;
+  private readonly knowledge: CoachKnowledgeService;
 
-  constructor(private readonly db: PrismaService) {}
+  constructor(private readonly db: PrismaService) {
+    this.knowledge = new CoachKnowledgeService(db);
+  }
 
-  enabled(channel: Channel) {
-    return (
+  private mode(channel: Channel) {
+    const mode =
       process.env[
         channel === 'member' ? 'ASSESSMENT_AI_MODE' : 'ADMIN_AI_MODE'
-      ] === 'mock'
-    );
+      ];
+    return mode === 'gemini' || mode === 'mock' ? mode : 'disabled';
+  }
+
+  enabled(channel: Channel) {
+    return this.mode(channel) !== 'disabled';
   }
 
   private limits(channel: Channel) {
@@ -109,6 +117,8 @@ export class AssessmentAnalysisService
         .$transaction([
           this.db.assessmentAnalysisTrace.deleteMany({ where }),
           this.db.assessmentAnalysisReceipt.deleteMany({ where }),
+          this.db
+            .$executeRaw`DELETE FROM assessment_coach_cache WHERE created_at < ${where.createdAt.lt}`,
         ])
         .catch(() => undefined);
     };
@@ -127,15 +137,15 @@ export class AssessmentAnalysisService
     body: unknown,
     requestKey?: string,
   ) {
-    if (!this.enabled(channel))
+    const mode = this.mode(channel);
+    if (mode === 'disabled')
       fail(503, 'ANALYSIS_DISABLED', 'Local analysis is disabled');
     const { locale, fixture } = parseRequest(body, channel);
     if (!requestKey)
       fail(400, 'VALIDATION_ERROR', 'Idempotency-Key is required');
     const key = requireUuid(requestKey).toLowerCase();
-    return this.db.$transaction(async (tx) => {
-      // This mock runs synchronously inside the reservation. The channel lock serializes
-      // idempotency and daily limits across API processes without retaining responses.
+    const reserved = await this.db.$transaction(async (tx) => {
+      // Serialize receipt allocation only. Provider calls happen after the lock is released.
       await tx.$queryRaw`SELECT 1::int AS locked FROM (SELECT pg_advisory_xact_lock(hashtextextended(${`assessment-coach:${channel}`}, 0))) guard`;
       const started = performance.now();
       const input = await this.input(tx, channel, actor.userId, locale);
@@ -165,6 +175,20 @@ export class AssessmentAnalysisService
       if (!receipt) {
         const day = vnDay.format(new Date());
         const limits = this.limits(channel);
+        const pro =
+          channel === 'member'
+            ? await tx.user.findUnique({
+                where: { id: actor.userId },
+                select: { proUntil: true },
+              })
+            : null;
+        const accountLimit =
+          limits.account !== null && pro?.proUntil && pro.proUntil > new Date()
+            ? Math.max(
+                limits.account,
+                limit('ASSESSMENT_AI_PRO_DAILY_LIMIT', 10),
+              )
+            : limits.account;
         const projectUsed = await tx.assessmentAnalysisReceipt.count({
           where: { channel, day },
         });
@@ -176,13 +200,16 @@ export class AssessmentAnalysisService
               });
         if (
           projectUsed >= limits.project ||
-          (limits.account !== null && accountUsed >= limits.account)
+          (accountLimit !== null && accountUsed >= accountLimit)
         )
           fail(429, 'ANALYSIS_LIMITED', 'Daily analysis quota reached');
         await tx.assessmentAnalysisReceipt.create({
           data: { channel, actorId: actor.userId, day, key, fingerprint },
         });
       }
+
+      if (mode === 'gemini' && fixture === 'baseline')
+        return { input, fingerprint, newReceipt: !receipt };
 
       const result = this.runFixture(input, fixture);
       if (!receipt) {
@@ -213,6 +240,85 @@ export class AssessmentAnalysisService
         lesson: input.lesson,
       };
     });
+    if (!('input' in reserved) || !reserved.input) return reserved;
+    const { input, fingerprint, newReceipt } = reserved;
+    const started = performance.now();
+    const model = this.knowledge.provider.model(channel);
+    const baseline = {
+      ref: input.guidance.ref,
+      title: input.guidance.title,
+      excerpt: input.guidance.evidence,
+    };
+    let sources = [baseline];
+    let analysis = makeCoaching(input);
+    let status = 'PROVIDER_FALLBACK';
+    try {
+      sources = await this.knowledge.retrieve(
+        channel,
+        input,
+        guideTopic(input.latest),
+      );
+      if (
+        input.lesson &&
+        !sources.some((item) => item.ref === input.lesson?.ref)
+      ) {
+        sources = [
+          ...sources.slice(0, 2),
+          {
+            ref: input.lesson.ref,
+            title: input.lesson.title,
+            excerpt: input.lesson.title,
+          },
+        ];
+      }
+      const cacheKey = createHash('sha256')
+        .update(JSON.stringify({ fingerprint, model, sources }))
+        .digest('hex');
+      const [cached] = await this.db.$queryRaw<{ response: unknown }[]>`
+        SELECT response FROM assessment_coach_cache WHERE fingerprint = ${cacheKey}
+          AND created_at > NOW() - INTERVAL '14 days'`;
+      const candidate =
+        cached?.response ??
+        (await this.knowledge.provider.generate(channel, input, sources));
+      if (
+        validCoaching(
+          candidate,
+          input.guidance,
+          sources.map(({ ref }) => ref),
+        )
+      ) {
+        analysis = candidate;
+        status = cached ? 'CACHED' : 'OK';
+        if (!cached)
+          await this.db
+            .$executeRaw`INSERT INTO assessment_coach_cache (fingerprint, response)
+          VALUES (${cacheKey}, ${JSON.stringify(analysis)}::jsonb)
+          ON CONFLICT (fingerprint) DO UPDATE SET response = EXCLUDED.response, created_at = now()`;
+      } else {
+        status = 'INVALID_PROVIDER_OUTPUT';
+      }
+    } catch {
+      status = 'PROVIDER_FALLBACK';
+    }
+    const fallback = status !== 'OK' && status !== 'CACHED';
+    if (fallback) {
+      sources = [baseline];
+      analysis = makeCoaching(input);
+    }
+    if (newReceipt)
+      await this.db.assessmentAnalysisTrace.create({
+        data: {
+          requestId: actor.requestId,
+          channel,
+          mode,
+          model: model.slice(0, 40) || coachModel,
+          promptVersion: coachPromptVersion,
+          sourceRefs: sources.map(({ ref }) => ref),
+          durationMs: Math.round(performance.now() - started),
+          status,
+        },
+      });
+    return { mode, fallback, analysis, sources, lesson: input.lesson };
   }
 
   private async input(

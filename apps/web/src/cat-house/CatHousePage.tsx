@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router';
 import {
   TbCat,
   TbCheck,
-  TbFish,
   TbPalette,
   TbPaw,
   TbUserCircle,
@@ -11,7 +11,6 @@ import { apiMessage, apiRequest, type Account } from '../auth/auth-api';
 import { useT, type CopyKey } from '../Locale';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
-import { PageHeading } from '../components/ui/PageHeading';
 import { TappoAvatar } from './TappoAvatar';
 import {
   useShopLoadout,
@@ -148,7 +147,7 @@ export function CatHousePage({
   onProfileUpdated: (user: Account) => void;
 }) {
   const t = useT();
-  const { applyCollection } = useShopLoadout();
+  const { applyCollection, collection: sharedCollection } = useShopLoadout();
   const [collection, setCollection] = useState<ShopCollection>();
   const [activeCategory, setActiveCategory] = useState<ShopCategory>('AVATAR');
   const [error, setError] = useState('');
@@ -204,6 +203,7 @@ export function CatHousePage({
   const visibleItems = allItems.filter(
     (item) => item.category === activeCategory,
   );
+  const balance = sharedCollection?.balance ?? collection?.balance ?? 0;
 
   function isEquipped(item: ShopItemDto): boolean {
     if (!collection) return false;
@@ -286,10 +286,7 @@ export function CatHousePage({
 
   return (
     <section className="page cat-house">
-      <PageHeading
-        title={t('catHouse')}
-        description={t('catHouseDescription')}
-      />
+      <h1 className="sr-only">{t('catHouse')}</h1>
       {loading && <p role="status">{t('loading')}</p>}
       {error && (
         <div className="notice notice-error" role="alert">
@@ -312,23 +309,23 @@ export function CatHousePage({
       {collection && (
         <>
           <div className="kc-shop-topbar">
-            <Card className="cat-house__balance">
-              <TbFish size={24} aria-hidden="true" />
+            <Card className="cat-house__balance shop-balance-action">
+              <img src="/brand/fish-coin.png" alt="" />
               <div>
                 <span>{t('fishBalance')}</span>
                 <strong className="font-mono-typing">
-                  {collection.balance} {t('fish')}
+                  {balance} {t('fishCoins')}
                 </strong>
               </div>
+              <Button asChild variant="accent" size="sm"><Link to="/cat-house/payments">{t('payments')}</Link></Button>
             </Card>
 
-            <div className="kc-shop-tabs" role="tablist" aria-label={t('catHouse')}>
+            <div className="kc-shop-tabs" role="group" aria-label={t('catHouse')}>
               {categories.map(({ key, label, icon: Icon }) => (
                 <button
                   key={key}
                   type="button"
-                  role="tab"
-                  aria-selected={activeCategory === key}
+                  aria-pressed={activeCategory === key}
                   className={activeCategory === key ? 'is-active' : ''}
                   onClick={() => setActiveCategory(key)}
                 >
@@ -339,10 +336,12 @@ export function CatHousePage({
             </div>
           </div>
 
+          {!visibleItems.length && <p className="empty-state">{t('shopEmptyCategory')}</p>}
           <div className="cat-house__collection">
             {visibleItems.map((item) => {
               const equipped = isEquipped(item);
-              const affordable = collection.balance >= item.price;
+              const shortfall = Math.max(0, item.price - balance);
+              const affordable = shortfall === 0;
               const displayName =
                 item.category === 'AVATAR' && legacyNames[item.key]
                   ? t(legacyNames[item.key])
@@ -360,11 +359,9 @@ export function CatHousePage({
                   {item.description && (
                     <p className="kc-shop-desc">{item.description}</p>
                   )}
-                  {!equipped && (
+                  {!equipped && !item.owned && (
                     <p className="font-mono-typing">
-                      {item.owned
-                        ? t('avatarOwned')
-                        : `${item.price} ${t('fish')}`}
+                      {item.price} {t('fishCoins')}
                     </p>
                   )}
                   {equipped ? (
@@ -372,19 +369,24 @@ export function CatHousePage({
                       <TbCheck size={17} aria-hidden="true" />
                       {t('avatarEquipped')}
                     </span>
+                  ) : !item.owned && !item.proLocked && !affordable ? (
+                    <div className="shop-item-shortfall"><small>{t('shopMissingFish')} {shortfall} {t('fishCoins')}</small>
+                    <Button asChild variant="outline" size="sm"><Link to="/cat-house/payments">{t('payments')}</Link></Button></div>
                   ) : (
                     <Button
                       type="button"
                       variant={item.owned ? 'outline' : 'accent'}
                       disabled={
-                        !!action || loading || (!item.owned && !affordable)
+                        !!action || loading || item.proLocked || (!item.owned && !affordable)
                       }
                       onClick={() => void handleAction(item)}
                     >
                       {t(
                         action === item.key
                           ? 'loading'
-                          : item.owned
+                          : item.proLocked
+                            ? 'shopProOnly'
+                            : item.owned
                             ? 'avatarEquip'
                             : affordable
                               ? 'avatarRedeem'

@@ -1,0 +1,363 @@
+.admin-commerce-page {
+  container-type: inline-size;
+  display: grid;
+  align-content: start;
+  gap: clamp(1rem, 2vw, 1.5rem);
+}
+
+.admin-commerce-panel-heading,
+.admin-commerce-actions,
+.admin-commerce-list-footer {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.admin-commerce-panel-heading,
+.admin-commerce-list-footer {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+
+.admin-commerce-metric-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 2.35rem;
+  height: 2.35rem;
+  border-radius: 0.8rem;
+  background: var(--surface-muted);
+  color: var(--text-strong);
+}
+
+.admin-commerce-summary > p,
+.admin-commerce-list-footer p {
+  margin: 0.35rem 0 0;
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+
+.admin-commerce-actions {
+  flex-wrap: wrap;
+}
+.admin-commerce-summary > p {
+  margin: 0 0 0.45rem;
+  font-size: 0.78rem;
+}
+
+.admin-commerce-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.7rem;
+  margin: 0;
+}
+
+.admin-commerce-metric {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  min-width: 0;
+  padding: clamp(0.65rem, 2cqw, 1rem);
+  border: 1px solid var(--border);
+  border-radius: 0.85rem;
+  background: var(--surface);
+}
+
+.admin-commerce-metric-icon[data-tone='green'] {
+  color: light-dark(#237453, #95e5bf);
+  background: light-dark(#e5f4ed, #1c3830);
+}
+.admin-commerce-metric-icon[data-tone='amber'] {
+  color: light-dark(#885111, #ffcf8b);
+  background: light-dark(#fff0db, #3e2d1e);
+}
+.admin-commerce-metric dt {
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 650;
+}
+.admin-commerce-metric dd {
+  margin: 0.1rem 0 0;
+  color: var(--text-strong);
+  font-size: clamp(1rem, 4cqw, 1.6rem);
+  font-weight: 780;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  letter-spacing: -0.035em;
+}
+
+.admin-commerce-panel {
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 1rem;
+  background: var(--surface);
+  overflow: hidden;
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--border) 65%, transparent);
+}
+
+.admin-commerce-panel-heading {
+  padding: 1rem 1.1rem;
+}
+.admin-commerce-panel-heading h1 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+.admin-commerce-filters {
+  display: grid;
+  grid-template-columns: minmax(11rem, 2fr) minmax(8rem, 1fr) auto;
+  align-items: end;
+  gap: 0.7rem;
+  max-width: none;
+  margin: 0;
+  padding: 0 1.1rem 1rem;
+}
+
+.admin-commerce-filters label,
+.admin-commerce-reward-form label {
+  display: grid;
+  gap: 0.35rem;
+  min-width: 0;
+  margin: 0;
+  font-size: 0.82rem;
+  font-weight: 680;
+}
+
+.admin-commerce-filters :is(input, select),
+.admin-commerce-reward-form input {
+  width: 100%;
+  min-width: 0;
+  min-height: 2.55rem;
+  padding: 0.45rem 0.65rem;
+  border: 1px solid var(--border);
+  border-radius: 0.6rem;
+  background: var(--surface-muted);
+  color: var(--text-strong);
+  font: inherit;
+  font-weight: 500;
+}
+
+.admin-commerce-filters :is(input, select):focus-visible,
+.admin-commerce-reward-form input:focus-visible {
+  border-color: var(--accent-warm);
+  outline: 2px solid var(--accent-warm);
+  outline-offset: 1px;
+}
+
+.admin-commerce-search {
+  position: relative;
+}
+.admin-commerce-search > svg {
+  position: absolute;
+  inset-inline-start: 0.7rem;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--muted);
+  pointer-events: none;
+}
+.admin-commerce-search input {
+  padding-inline-start: 2.2rem;
+}
+.admin-commerce-table {
+  table-layout: auto;
+}
+.admin-commerce-table thead th,
+.admin-commerce-table tbody :is(th, td) {
+  padding: 0.8rem 1.05rem;
+}
+.admin-commerce-table thead th {
+  border-block-start: 1px solid var(--border);
+}
+.admin-commerce-table tbody th {
+  text-align: start;
+  vertical-align: middle;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+}
+.admin-commerce-table tbody tr:last-child th {
+  border-bottom: 0;
+}
+.admin-commerce-table tbody tr:hover {
+  background: color-mix(in srgb, var(--surface-muted) 52%, var(--surface));
+}
+.admin-commerce-table :is(th, td),
+.admin-commerce-details dd {
+  overflow-wrap: anywhere;
+}
+.admin-commerce-table small,
+.admin-commerce-details small {
+  display: block;
+  margin-top: 0.22rem;
+  color: var(--muted);
+  font-size: 0.76rem;
+  font-weight: 500;
+}
+.admin-commerce-table small[data-provider='sandbox'] {
+  color: light-dark(#885111, #ffcf8b);
+}
+.admin-commerce-code {
+  color: var(--text-strong);
+  font:
+    700 0.88rem 'JetBrains Mono Variable',
+    monospace;
+}
+code.admin-commerce-code {
+  padding: 0.22rem 0.4rem;
+  border-radius: 0.35rem;
+  background: var(--surface-muted);
+  box-decoration-break: clone;
+}
+.admin-commerce-numbers {
+  font-variant-numeric: tabular-nums;
+}
+.admin-commerce-item-action {
+  text-align: end;
+}
+
+.admin-commerce-progress {
+  appearance: none;
+  display: block;
+  width: min(8rem, 100%);
+  height: 0.35rem;
+  margin-top: 0.35rem;
+  overflow: hidden;
+  border: 0;
+  border-radius: 1rem;
+  background: var(--surface-muted);
+  accent-color: light-dark(#358766, #6ecd9f);
+}
+
+.admin-commerce-progress::-webkit-progress-bar {
+  background: var(--surface-muted);
+}
+.admin-commerce-progress::-webkit-progress-value {
+  border-radius: 1rem;
+  background: light-dark(#358766, #6ecd9f);
+}
+.admin-commerce-progress::-moz-progress-bar {
+  border-radius: 1rem;
+  background: light-dark(#358766, #6ecd9f);
+}
+.admin-commerce-list-footer {
+  padding: 0.8rem 1.1rem;
+  border-top: 1px solid var(--border);
+}
+.admin-commerce-list-footer p {
+  margin: 0;
+}
+.admin-commerce-state {
+  margin: 0;
+  padding: 1.4rem 1.1rem;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+}
+.admin-commerce-feedback {
+  margin: 0 1.1rem 0.8rem;
+}
+.admin-commerce-state.notice-error {
+  margin: 0 1.1rem 0.8rem;
+}
+.admin-commerce-details,
+.admin-commerce-reward-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.9rem;
+  margin: 0;
+}
+.admin-commerce-details > div {
+  padding: 0.7rem;
+  border-radius: 0.6rem;
+  border: 1px solid var(--border);
+}
+.admin-commerce-details dt {
+  font-size: 0.75rem;
+  color: var(--muted);
+  font-weight: 650;
+}
+.admin-commerce-details dd {
+  margin: 0.25rem 0 0;
+  font-size: 0.88rem;
+  font-weight: 650;
+}
+.admin-commerce-reward-form small {
+  display: block;
+  margin-top: 0.3rem;
+  font-size: 0.75rem;
+  font-weight: 450;
+  color: var(--muted);
+}
+.admin-commerce-field-wide {
+  grid-column: 1 / -1;
+}
+.admin-commerce-reward-form .notice {
+  margin: 0;
+}
+
+@container (max-width: 43rem) {
+  .admin-commerce-filters {
+    grid-template-columns: minmax(0, 1fr) minmax(8rem, 0.7fr);
+  }
+  .admin-commerce-filters .admin-commerce-actions {
+    grid-column: 1 / -1;
+  }
+  .admin-commerce-table,
+  .admin-commerce-table tbody {
+    display: block;
+  }
+  .admin-commerce-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .admin-commerce-table tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 0.7rem;
+    padding: 0.85rem 1rem;
+    border-top: 1px solid var(--border);
+  }
+  .admin-commerce-table tbody :is(th, td) {
+    border: 0;
+    padding: 0;
+    min-width: 0;
+  }
+  .admin-commerce-table .admin-commerce-item-key {
+    grid-area: 1 / 1;
+  }
+  .admin-commerce-table .admin-commerce-item-status {
+    grid-area: 1 / 2;
+    text-align: end;
+    align-self: start;
+  }
+  .admin-commerce-table .admin-commerce-item-action {
+    grid-column: 2;
+    justify-self: end;
+  }
+  .admin-commerce-table
+    td[data-label]:not(.admin-commerce-item-status)::before {
+    content: attr(data-label);
+    display: block;
+    color: var(--muted);
+    font-size: 0.73rem;
+    margin-bottom: 0.14rem;
+  }
+}
+
+@container (max-width: 28rem) {
+  .admin-commerce-filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .admin-commerce-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .admin-commerce-metric:last-child {
+    grid-column: 1 / -1;
+  }
+  .admin-commerce-metric {
+    gap: 0.45rem;
+  }
+  .admin-commerce-metric-icon {
+    width: 2rem;
+    height: 2rem;
+  }
+}

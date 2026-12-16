@@ -14,6 +14,8 @@ export type Result = {
   firstTryAccuracy: number | null;
   scoredCorrectCount?: number | null;
   fishEarned?: number;
+  dailyFishEarned?: number;
+  speedRecordFishEarned?: number;
   score: number | null;
   stars: number | null;
   passed: boolean | null;
@@ -28,6 +30,8 @@ export type Attempt = {
   configSnapshot: {
     preset?: number;
     speedMode?: 'TIME' | 'WORDS';
+    punctuationEnabled?: boolean;
+    numbersEnabled?: boolean;
     keyboardLayout: string;
   };
   expiresAt: string;

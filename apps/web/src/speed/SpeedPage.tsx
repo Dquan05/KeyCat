@@ -11,12 +11,11 @@ import { Link, useNavigate } from 'react-router';
 import { apiMessage, apiRequest, type Account } from '../auth/auth-api';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
-import { PageHeading } from '../components/ui/PageHeading';
 import { useT } from '../Locale';
 import { startAttempt } from '../practice/practice-api';
 import { deviceSupported, saveAttempt } from '../practice/PracticePages';
 
-type Config = {
+export type SpeedConfig = {
   id: string;
   practiceTargetId: string;
   mode: 'TIME' | 'WORDS';
@@ -29,7 +28,7 @@ type Config = {
 export function SpeedPage({ account }: { account: Account }) {
   const t = useT();
   const navigate = useNavigate();
-  const [configs, setConfigs] = useState<Config[]>([]);
+  const [configs, setConfigs] = useState<SpeedConfig[]>([]);
   const [mode, setMode] = useState<'TIME' | 'WORDS'>('TIME');
   const [preset, setPreset] = useState(60);
   const [punctuation, setPunctuation] = useState(false);
@@ -43,7 +42,7 @@ export function SpeedPage({ account }: { account: Account }) {
     setError('');
     try {
       setConfigs(
-        (await apiRequest<{ items: Config[] }>('/speed-test/configs')).data
+        (await apiRequest<{ items: SpeedConfig[] }>('/speed-test/configs')).data
           .items,
       );
     } catch (cause) {
@@ -75,6 +74,12 @@ export function SpeedPage({ account }: { account: Account }) {
     (item) =>
       (mode === 'TIME' ? item.timeLimitSec : item.wordTarget) === activePreset,
   );
+  const supported = deviceSupported();
+  const configLabel = selected
+    ? `${activePreset} ${t(mode === 'TIME' ? 'secondsUnit' : 'wordsUnit')}`
+    : '';
+  const ranking = new URLSearchParams({ boardKey: 'SPEED_TEST' });
+  if (selected) ranking.set('speedConfigId', selected.id);
 
   async function start() {
     if (!selected) return;
@@ -95,20 +100,7 @@ export function SpeedPage({ account }: { account: Account }) {
   }
 
   return (
-    <section className="page narrow">
-      <PageHeading
-        title={t('speed')}
-        description={t('landingSpeed')}
-        actions={
-          <Button variant="outline" size="sm" asChild>
-            <Link to="/leaderboards">
-              <TbTrophy size={16} aria-hidden="true" />
-              {t('speedViewLeaderboard')}
-            </Link>
-          </Button>
-        }
-      />
-
+    <section aria-label={t('typingCheckSpeed')}>
       {loading && <p role="status">{t('loadingConfig')}</p>}
       {error && (
         <p className="notice notice-error" role="alert">
@@ -124,13 +116,14 @@ export function SpeedPage({ account }: { account: Account }) {
         </p>
       )}
 
-      <Card className="kc-speed-config-card">
+      <Card className="typing-check-card typing-speed-config">
         <div className="kc-speed-section">
           <span className="kc-admin-field-label">{t('mode')}</span>
           <div className="kc-pill-group">
             <button
               type="button"
               disabled={loading || starting}
+              aria-pressed={mode === 'TIME'}
               className={`kc-pill-btn${mode === 'TIME' ? ' is-active' : ''}`}
               onClick={() => {
                 setMode('TIME');
@@ -143,6 +136,7 @@ export function SpeedPage({ account }: { account: Account }) {
             <button
               type="button"
               disabled={loading || starting}
+              aria-pressed={mode === 'WORDS'}
               className={`kc-pill-btn${mode === 'WORDS' ? ' is-active' : ''}`}
               onClick={() => {
                 setMode('WORDS');
@@ -165,6 +159,7 @@ export function SpeedPage({ account }: { account: Account }) {
                 key={value}
                 type="button"
                 disabled={loading || starting}
+                aria-pressed={activePreset === value}
                 className={`kc-pill-btn font-mono-typing${activePreset === value ? ' is-active' : ''}`}
                 onClick={() => setPreset(value)}
               >
@@ -200,36 +195,42 @@ export function SpeedPage({ account }: { account: Account }) {
           </div>
         </div>
 
-        <p className="kc-admin-field-hint" style={{ margin: 0 }}>
-          {t('speedRulesNote')}
-        </p>
-
         {!loading && !selected && (
           <p className="empty-state">{t('noConfig')}</p>
         )}
         {!account.emailVerified && (
           <p className="notice notice-error">{t('verifyToStart')}</p>
         )}
-        {!deviceSupported() && (
+        {!supported && (
           <p className="notice notice-error">{t('unsupported')}</p>
         )}
 
-        <Button
-          type="button"
-          variant="accent"
-          size="lg"
-          disabled={
-            loading ||
-            starting ||
-            !selected ||
-            !account.emailVerified ||
-            !deviceSupported()
-          }
-          onClick={() => void start()}
-        >
-          <TbPlayerPlay size={18} aria-hidden="true" />
-          {starting ? t('loading') : t('start')}
-        </Button>
+        <div className="typing-check-actions">
+          <Button
+            type="button"
+            variant="accent"
+            size="lg"
+            disabled={
+              loading ||
+              starting ||
+              !selected ||
+              !account.emailVerified ||
+              !supported
+            }
+            onClick={() => void start()}
+          >
+            <TbPlayerPlay size={18} aria-hidden="true" />
+            {starting
+              ? t('loading')
+              : [t('speedStart'), configLabel].filter(Boolean).join(' · ')}
+          </Button>
+          <Button variant="outline" asChild>
+            <Link to={`/leaderboards?${ranking}`}>
+              <TbTrophy size={17} aria-hidden="true" />
+              {t('speedViewLeaderboard')}
+            </Link>
+          </Button>
+        </div>
       </Card>
     </section>
   );

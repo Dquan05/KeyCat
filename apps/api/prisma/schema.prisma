@@ -51,7 +51,7 @@ model User {
   id              String    @id @default(uuid()) @db.Uuid
   email           String    @unique @db.VarChar(320)
   username        String    @unique @db.VarChar(80)
-  passwordHash    String    @map("password_hash")
+  passwordHash    String?   @map("password_hash")
   displayName     String?   @map("display_name") @db.VarChar(160)
   avatarUrl       String?   @map("avatar_url")
   role            AccountRole   @default(MEMBER)
@@ -61,6 +61,8 @@ model User {
   createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt       DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
   deletedAt       DateTime? @map("deleted_at") @db.Timestamptz(6)
+  onlineDay       DateTime? @map("online_day") @db.Date
+  onlineStreak    Int       @default(0) @map("online_streak")
   statusBeforeDeletion AccountStatus? @map("status_before_deletion")
 
   refreshSessions    RefreshSession[]
@@ -79,8 +81,131 @@ model User {
   moderationDecisions ModerationRequest[] @relation("ModerationReviewer")
   fishWallet         FishWallet?
   fishEntries        FishEntry[]
+  paymentOrders      PaymentOrder[]
+  proUntil           DateTime? @map("pro_until") @db.Timestamptz(6)
+  oauthAccounts      OAuthAccount[]
+  duelPlayers        DuelPlayer[]
+  duelQueue          DuelQueue?
+  duelRating         DuelRating?
+  raceRatings        DuelRaceRating[]
 
   @@map("users")
+}
+
+model DuelMatch {
+  id              String       @id @default(uuid()) @db.Uuid
+  roomCode        String?      @unique @map("room_code") @db.VarChar(10)
+  capacity        Int
+  roundCount      Int          @map("round_count")
+  durationSeconds Int          @map("duration_seconds")
+  texts           String[]     @default([])
+  startedAt       DateTime?    @map("started_at") @db.Timestamptz(6)
+  activeUntil     DateTime     @map("active_until") @db.Timestamptz(6)
+  scoringVersion  Int          @default(2) @map("scoring_version")
+  ratedAt         DateTime?    @map("rated_at") @db.Timestamptz(6)
+  language        String?      @db.VarChar(2)
+  difficulties    String[]     @default([])
+  raceDecided     Boolean      @default(false) @map("race_decided")
+  players         DuelPlayer[]
+
+  @@map("duel_matches")
+}
+
+model DuelPlayer {
+  matchId  String      @map("match_id") @db.Uuid
+  userId   String      @map("user_id") @db.Uuid
+  ready    Boolean     @default(false)
+  seat     Int
+  dailyFish   Int  @default(0) @map("daily_fish")
+  ratingAfter Int? @map("rating_after")
+  ratingDelta Int? @map("rating_delta")
+  finishedAt DateTime? @map("finished_at") @db.Timestamptz(6)
+  forfeitRank Int? @map("forfeit_rank")
+  match    DuelMatch   @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  user     User        @relation(fields: [userId], references: [id], onDelete: Restrict)
+  scores   DuelScore[]
+
+  @@id([matchId, userId])
+  @@unique([matchId, seat])
+  @@index([userId])
+  @@map("duel_players")
+}
+
+model DuelScore {
+  matchId  String     @map("match_id") @db.Uuid
+  userId   String     @map("user_id") @db.Uuid
+  round    Int
+  correct  Int
+  accuracy Int
+  completedAt DateTime? @map("completed_at") @db.Timestamptz(6)
+  player   DuelPlayer @relation(fields: [matchId, userId], references: [matchId, userId], onDelete: Cascade)
+
+  @@id([matchId, userId, round])
+  @@map("duel_scores")
+}
+
+model DuelQueue {
+  userId    String   @id @map("user_id") @db.Uuid
+  queuedAt  DateTime @map("queued_at") @db.Timestamptz(6)
+  language  String?  @db.VarChar(2)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([queuedAt])
+  @@map("duel_queue")
+}
+
+model DuelRating {
+  userId  String @id @map("user_id") @db.Uuid
+  rating  Int    @default(1000)
+  matches Int    @default(0)
+  user    User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([rating, userId])
+  @@map("duel_ratings")
+}
+
+model DuelRaceRating {
+  userId   String @map("user_id") @db.Uuid
+  language String @db.VarChar(2)
+  rating   Int @default(1000)
+  matches  Int @default(0)
+  user     User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, language])
+  @@index([language, rating, userId])
+  @@map("duel_race_ratings")
+}
+
+model DuelBank {
+  language   String @db.VarChar(2)
+  difficulty String @db.VarChar(8)
+  entries    String[]
+  revision   Int @default(1)
+
+  @@id([language, difficulty])
+  @@map("duel_banks")
+}
+
+enum OAuthProvider {
+  GOOGLE
+
+  @@map("oauth_provider")
+}
+
+model OAuthAccount {
+  id                String        @id @default(uuid()) @db.Uuid
+  userId            String        @map("user_id") @db.Uuid
+  provider          OAuthProvider
+  providerAccountId String        @map("provider_account_id") @db.VarChar(255)
+  email             String?       @db.VarChar(320)
+  createdAt         DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  lastUsedAt        DateTime?     @map("last_used_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@unique([provider, providerAccountId])
+  @@unique([userId, provider])
+  @@map("oauth_accounts")
 }
 
 model FishWallet {
@@ -98,12 +223,78 @@ model FishEntry {
   lessonId  String?  @map("lesson_id") @db.Uuid
   attemptId String?  @unique @map("attempt_id") @db.Uuid
   avatarKey String?  @map("avatar_key") @db.VarChar(40)
+  entryType String   @map("entry_type") @db.VarChar(24)
+  referenceId String @map("reference_id") @db.VarChar(80)
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, lessonId])
   @@unique([userId, avatarKey])
+  @@unique([userId, entryType, referenceId])
+  @@index([userId, createdAt(sort: Desc), id(sort: Desc)])
   @@map("fish_entries")
+}
+
+model RewardCode {
+  id        String   @id @default(uuid()) @db.Uuid
+  code      String   @unique @db.VarChar(40)
+  fish      Int
+  maxUses   Int      @map("max_uses")
+  usedCount Int      @default(0) @map("used_count")
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(6)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([createdAt(sort: Desc), id(sort: Desc)])
+  @@map("reward_codes")
+}
+
+model PaymentPackage {
+  key       String  @id @db.VarChar(40)
+  title     String  @db.VarChar(120)
+  amount    Int
+  fish      Int     @default(0)
+  proDays   Int     @default(0) @map("pro_days")
+  active    Boolean @default(false)
+  sandbox   Boolean @default(false)
+  orders    PaymentOrder[]
+
+  @@map("payment_packages")
+}
+
+model PaymentOrder {
+  id            String   @id @default(uuid()) @db.Uuid
+  userId        String   @map("user_id") @db.Uuid
+  packageKey    String   @map("package_key") @db.VarChar(40)
+  requestKey    String   @map("request_key") @db.Uuid
+  code          Int      @unique @default(autoincrement())
+  provider      String   @db.VarChar(10)
+  providerLink  String?  @unique @map("provider_link") @db.VarChar(100)
+  checkoutUrl   String?  @map("checkout_url") @db.VarChar(2048)
+  amount        Int
+  fish          Int
+  proDays       Int      @map("pro_days")
+  status        String   @default("PENDING") @db.VarChar(12)
+  expiresAt     DateTime @map("expires_at") @db.Timestamptz(6)
+  paidAt        DateTime? @map("paid_at") @db.Timestamptz(6)
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  user          User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+  package       PaymentPackage @relation(fields: [packageKey], references: [key], onDelete: Restrict)
+  events        PaymentWebhookEvent[]
+
+  @@unique([userId, requestKey])
+  @@index([createdAt(sort: Desc), id(sort: Desc)])
+  @@map("payment_orders")
+}
+
+model PaymentWebhookEvent {
+  provider     String   @db.VarChar(10)
+  providerEventId String @map("provider_event_id") @db.VarChar(128)
+  orderId      String   @map("order_id") @db.Uuid
+  receivedAt   DateTime @default(now()) @map("received_at") @db.Timestamptz(6)
+  order        PaymentOrder @relation(fields: [orderId], references: [id], onDelete: Restrict)
+
+  @@id([provider, providerEventId])
+  @@map("payment_webhook_events")
 }
 
 model RefreshSession {
@@ -623,6 +814,9 @@ model LessonProgress {
   bestStars     Int?      @map("best_stars") @db.SmallInt
   bestWpm       Decimal?  @map("best_wpm") @db.Decimal(10, 2)
   bestAttemptId String?   @map("best_attempt_id") @db.Uuid
+  rankingScore  Int?      @map("ranking_score")
+  rankingStars  Int?      @map("ranking_stars") @db.SmallInt
+  bestDurationMs BigInt?  @map("best_duration_ms")
   passedAt      DateTime? @map("passed_at") @db.Timestamptz(6)
   attemptsCount Int       @default(0) @map("attempts_count")
   updatedAt     DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -702,6 +896,17 @@ model Theme {
   @@map("themes")
 }
 
+model MediaAsset {
+  id        String    @id @db.Uuid
+  storage   String    @db.VarChar(8)
+  bytes     Int
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  @@index([createdAt])
+  @@map("media_assets")
+}
+
 model Banner {
   id            String   @id @default(uuid()) @db.Uuid
   title         String   @db.VarChar(200)
@@ -742,6 +947,7 @@ model ShopItem {
   description String?          @db.VarChar(400)
   price       Int              @default(0)
   active      Boolean          @default(true)
+  requiresPro Boolean          @default(false) @map("requires_pro")
   sortOrder   Int              @default(0) @map("sort_order")
   configJson  Json             @default("{}") @map("config_json")
   createdAt   DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)

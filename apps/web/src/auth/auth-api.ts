@@ -8,6 +8,8 @@ export type Account = {
   displayName?: string | null;
   timezone?: string | null;
   avatarUrl?: string | null;
+  hasPassword?: boolean;
+  linkedProviders?: 'GOOGLE'[];
 };
 
 type Envelope<T> = { data: T; meta: { requestId: string } };
@@ -132,16 +134,17 @@ export async function resetPassword(token: string, newPassword: string) {
 }
 
 export async function changePassword(
-  currentPassword: string,
+  currentPassword: string | undefined,
   newPassword: string,
 ) {
-  const result = await request<{ changed: boolean }>(
-    '/me/password',
-    'POST',
-    { currentPassword, newPassword },
-    true,
-  );
-  accessToken = null;
+  const { data: result } = await apiRequest<{
+    changed: boolean;
+    accessToken: string;
+  }>('/me/password', {
+    method: 'POST',
+    body: { currentPassword, newPassword },
+  });
+  accessToken = result.accessToken;
   return result;
 }
 
@@ -189,22 +192,35 @@ export type PageData<T> = {
   meta: { requestId: string; hasMore?: boolean; nextCursor?: string | null };
 };
 
+export async function openApiStream(path: string, signal: AbortSignal) {
+  if (!accessToken) await restoreSession();
+  const send = () => fetch(`/api/v1${path}`, {
+    signal,
+    credentials: 'same-origin',
+    headers: { Accept: 'text/event-stream', ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}) },
+  });
+  let response = await send();
+  if (response.status === 401 && (await restoreSession())) response = await send();
+  return response;
+}
+
 export async function apiRequest<T>(
   path: string,
   options: {
-    method?: 'GET' | 'POST' | 'PATCH';
+    method?: 'GET' | 'POST' | 'PATCH' | 'DELETE';
     body?: unknown;
     idempotencyKey?: string;
   } = {},
 ): Promise<PageData<T>> {
   if (!accessToken) await restoreSession();
+  const formData = options.body instanceof FormData;
   const send = () =>
     fetch(`/api/v1${path}`, {
       method: options.method ?? 'GET',
       credentials: 'same-origin',
       headers: {
         ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
-        ...(options.body !== undefined
+        ...(options.body !== undefined && !formData
           ? { 'Content-Type': 'application/json' }
           : {}),
         ...(options.idempotencyKey
@@ -212,7 +228,11 @@ export async function apiRequest<T>(
           : {}),
       },
       ...(options.body !== undefined
-        ? { body: JSON.stringify(options.body) }
+        ? {
+            body: formData
+              ? (options.body as FormData)
+              : JSON.stringify(options.body),
+          }
         : {}),
     });
   let response = await send();
@@ -241,6 +261,9 @@ export function apiMessage(error: unknown): string {
       return 'Connection lost. Check your network and retry.';
     const english: Record<string, string> = {
       EMAIL_NOT_VERIFIED: 'Verify your email before starting.',
+      EMAIL_UNVERIFIED: 'Verify your email before continuing.',
+      GOOGLE_OAUTH_NOT_CONFIGURED: 'Google sign-in is currently unavailable.',
+      PASSWORD_REQUIRED_TO_UNLINK: 'Set a password before unlinking Google.',
       UNSUPPORTED_DEVICE: 'A desktop keyboard is required for scored practice.',
       ATTEMPT_EXPIRED: 'This attempt has expired. Start a new one.',
       CONTENT_UNPUBLISHED: 'This content is unavailable.',
@@ -266,6 +289,10 @@ export function apiMessage(error: unknown): string {
     return 'Mất kết nối. Kiểm tra mạng rồi thử lại.';
   const messages: Record<string, string> = {
     EMAIL_NOT_VERIFIED: 'Hãy xác minh email trước khi bắt đầu.',
+    EMAIL_UNVERIFIED: 'Hãy xác minh email trước khi tiếp tục.',
+    GOOGLE_OAUTH_NOT_CONFIGURED: 'Đăng nhập Google hiện chưa khả dụng.',
+    PASSWORD_REQUIRED_TO_UNLINK:
+      'Hãy đặt mật khẩu trước khi hủy liên kết Google.',
     UNSUPPORTED_DEVICE:
       'Cần máy tính có bàn phím vật lý US QWERTY để luyện gõ.',
     ATTEMPT_EXPIRED: 'Phiên đã hết hạn. Hãy bắt đầu phiên mới.',

@@ -1,4 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
+import { isProjectImage } from '../media/media-paths';
 
 export type ShopCategory = 'AVATAR' | 'TAPPO' | 'PAWS' | 'THEME';
 
@@ -215,15 +216,10 @@ function cleanUrl(value: unknown, field: string, optional = true): string {
     });
   }
   const trimmed = value.trim();
-  if (
-    trimmed !== '' &&
-    !trimmed.startsWith('/') &&
-    !trimmed.startsWith('https://') &&
-    !trimmed.startsWith('http://')
-  ) {
+  if (trimmed !== '' && !isProjectImage(trimmed)) {
     throw new BadRequestException({
       code: 'VALIDATION_ERROR',
-      message: `${field} must be a relative path or http(s) URL`,
+      message: `${field} must use a project image path`,
     });
   }
   if (trimmed.length > 500) {

@@ -45,6 +45,7 @@ async function mockApi(
   } = {},
 ) {
   let completed = false;
+  const started = new Map<string, { targetId: string; mode: string }>();
   let finishCalls = 0;
   let signedOut = false;
   const currentSettings = { ...settings };
@@ -212,11 +213,13 @@ async function mockApi(
       const body = route.request().postDataJSON();
       onStart?.(body);
       attemptNo++;
+      const attemptId = `attempt-${attemptNo}`;
+      const config = { targetId: body.targetId, mode: body.requestedMode };
+      started.set(attemptId, config);
       return respond(
         {
-          attemptId: `attempt-${attemptNo}`,
-          targetId,
-          mode: body.requestedMode,
+          attemptId,
+          ...config,
           status: 'READY',
           content: {
             kind: intro ? 'INTRO' : 'TEXT',
@@ -269,6 +272,7 @@ async function mockApi(
         attemptId: path.split('/')[3],
         targetId,
         mode: 'LESSON',
+        ...started.get(path.split('/')[3]),
         status: completed ? 'COMPLETED' : 'READY',
         result: completed
           ? {
@@ -557,12 +561,15 @@ test('Dashboard shows a catalog suggestion, history rows and both daily metrics'
 test('Speed WORDS uses selected mode and reaches result', async ({ page }) => {
   await mockApi(page);
   await page.goto('/speed-test');
-  await page.getByLabel('Theo số từ').check();
-  await page.getByRole('button', { name: 'Bắt đầu Speed Test' }).click();
+  await page.getByRole('button', { name: 'Theo số từ' }).click();
+  await expect(page.getByRole('link', { name: 'Xem bảng xếp hạng Speed Test' })).toHaveAttribute('href', '/leaderboards?boardKey=SPEED_TEST&speedConfigId=words');
+  await page.getByRole('button', { name: /^Bắt đầu ·/ }).click();
   const typing = page.getByRole('textbox', { name: 'Vùng luyện gõ' });
+  await expect(page.getByText('Từ còn lại')).toBeVisible();
   await typing.focus();
   await page.keyboard.type('as');
   await expect(page.getByText('WPM chính thức')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Xem bảng xếp hạng Speed Test' })).toHaveAttribute('href', '/leaderboards?boardKey=SPEED_TEST&speedConfigId=words');
 });
 
 test('Dashboard offers retry after a network error', async ({ page }) => {
@@ -598,7 +605,7 @@ test('Speed TIME ends at its preset', async ({ page }) => {
   await page.clock.install();
   await mockApi(page);
   await page.goto('/speed-test');
-  await page.getByRole('button', { name: 'Bắt đầu Speed Test' }).click();
+  await page.getByRole('button', { name: 'Bắt đầu · 60 giây' }).click();
   const typing = page.getByRole('textbox', { name: 'Vùng luyện gõ' });
   await typing.focus();
   await page.keyboard.type('a');
@@ -634,8 +641,8 @@ test('Speed flags select matching published configuration', async ({
   const starts: { targetId: string; requestedMode: string }[] = [];
   await mockApi(page, { onStart: (body) => starts.push(body) });
   await page.goto('/speed-test');
-  await page.getByLabel('Dấu câu').check();
-  await page.getByRole('button', { name: 'Bắt đầu Speed Test' }).click();
+  await page.getByRole('button', { name: 'Dấu câu' }).click();
+  await page.getByRole('button', { name: /^Bắt đầu ·/ }).click();
   expect(starts[0]).toMatchObject({
     targetId: '33333333-3333-4333-8333-333333333333',
     requestedMode: 'SPEED_TIME',

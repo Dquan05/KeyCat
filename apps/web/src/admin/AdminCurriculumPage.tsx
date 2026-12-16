@@ -3,8 +3,6 @@ import {
   TbArchive,
   TbBook2,
   TbCheck,
-  TbChevronDown,
-  TbChevronRight,
   TbEdit,
   TbFolder,
   TbPlus,
@@ -16,9 +14,15 @@ import { Card } from '../components/ui/Card';
 import { useToast } from '../components/ui/Toast';
 import { useT } from '../Locale';
 import {
+  AdminCollapsibleSection,
+  AdminDataTable,
+  AdminDialogFooter,
+  AdminEditableRow,
   AdminFormModal,
+  AdminPageToolbar,
   AdminSlideOverDrawer,
   AdminStatusBadge,
+  AdminTableEditAction,
 } from './admin-ui';
 
 type CourseItem = {
@@ -520,34 +524,32 @@ export function AdminCurriculumPage() {
 
   return (
     <section className="page admin-page">
-      <h1 className="sr-only">{t('adminCurriculum')}</h1>
-
       {/* Compact Toolbar: Filter + Create Course */}
-      <div className="kc-admin-toolbar" style={{ marginBottom: '0.9rem' }}>
-        <div className="kc-admin-toolbar__group">
-          <strong style={{ fontSize: '0.98rem' }}>{t('adminCurriculum')}</strong>
-          <select
-            aria-label={t('adminAllStatuses')}
-            value={statusFilter}
-            onChange={(event) => setStatusFilter(event.target.value)}
+      <AdminPageToolbar
+        title={t('adminCurriculum')}
+        actions={
+          <Button
+            type="button"
+            variant="accent"
+            size="sm"
+            onClick={() => setMode({ kind: 'new-course' })}
           >
-            <option value="">{t('adminAllStatuses')}</option>
-            <option value="PUBLISHED">PUBLISHED</option>
-            <option value="DRAFT">DRAFT</option>
-            <option value="ARCHIVED">ARCHIVED</option>
-          </select>
-        </div>
-
-        <Button
-          type="button"
-          variant="accent"
-          size="sm"
-          onClick={() => setMode({ kind: 'new-course' })}
+            <TbPlus size={16} aria-hidden="true" />
+            {t('adminAddCourse')}
+          </Button>
+        }
+      >
+        <select
+          aria-label={t('adminAllStatuses')}
+          value={statusFilter}
+          onChange={(event) => setStatusFilter(event.target.value)}
         >
-          <TbPlus size={16} aria-hidden="true" />
-          {t('adminAddCourse')}
-        </Button>
-      </div>
+          <option value="">{t('adminAllStatuses')}</option>
+          <option value="PUBLISHED">PUBLISHED</option>
+          <option value="DRAFT">DRAFT</option>
+          <option value="ARCHIVED">ARCHIVED</option>
+        </select>
+      </AdminPageToolbar>
 
       {/* Course Overview Banner (contains Course Selector + Edit Course + Add Section) */}
       <div
@@ -678,43 +680,29 @@ export function AdminCurriculumPage() {
             );
             const isOpen = Boolean(openSections[section.id]);
             return (
-              <section key={section.id} className="kc-chapter-card">
-                <div className="kc-chapter-card__head">
-                  <button
-                    type="button"
-                    className="kc-chapter-toggle"
-                    aria-expanded={isOpen}
-                    onClick={() =>
-                      setOpenSections((prev) => ({
-                        ...prev,
-                        [section.id]: !prev[section.id],
-                      }))
-                    }
-                  >
-                    <span className="kc-chapter-toggle__chevron">
-                      {isOpen ? (
-                        <TbChevronDown size={15} aria-hidden="true" />
-                      ) : (
-                        <TbChevronRight size={15} aria-hidden="true" />
-                      )}
-                    </span>
-                    <span className="kc-chapter-badge font-mono-typing">
-                      <TbFolder
-                        size={14}
-                        style={{ marginRight: '0.3rem' }}
-                        aria-hidden="true"
-                      />
-                      #{section.orderIndex}
-                    </span>
-                    <h3 style={{ margin: 0, fontSize: '0.96rem', fontWeight: 800 }}>
-                      {section.title}
-                    </h3>
-                    <span className="kc-admin-list-sub">
-                      ({sectionLessons.length})
-                    </span>
-                  </button>
-
-                  <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+              <AdminCollapsibleSection
+                key={section.id}
+                title={section.title}
+                count={sectionLessons.length}
+                open={isOpen}
+                onToggle={() =>
+                  setOpenSections((prev) => ({
+                    ...prev,
+                    [section.id]: !prev[section.id],
+                  }))
+                }
+                badge={
+                  <>
+                    <TbFolder
+                      size={14}
+                      style={{ marginRight: '0.3rem' }}
+                      aria-hidden="true"
+                    />
+                    #{section.orderIndex}
+                  </>
+                }
+                actions={
+                  <>
                     <Button
                       type="button"
                       variant="outline"
@@ -740,96 +728,94 @@ export function AdminCurriculumPage() {
                       <TbPlus size={14} aria-hidden="true" />
                       {t('adminAddLesson')}
                     </Button>
-                  </div>
-                </div>
-
-                {isOpen &&
-                  (sectionLessons.length === 0 ? (
-                    <p className="kc-admin-table__empty">
-                      {t('adminNoLessonsInSection')}
-                    </p>
-                  ) : (
-                    <div className="kc-admin-table-wrap">
-                      <table className="kc-admin-table">
-                        <thead>
-                          <tr>
-                            <th style={{ width: '4.5rem' }}>#</th>
-                            <th>{t('adminLessonTitle')}</th>
-                            <th>{t('adminLessonType')}</th>
-                            <th>
-                              {t('adminGoalWPM')} / {t('adminMinAccuracy')}
-                            </th>
-                            <th>{t('adminStatus')}</th>
-                            <th style={{ textAlign: 'right' }}>{t('adminEdit')}</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {sectionLessons.map((lesson) => {
-                            const latestText =
-                              lesson.practiceTarget?.contentVersions?.[0]
-                                ?.contentText ?? '';
-                            return (
-                              <tr
-                                key={lesson.id}
-                                className="is-clickable"
-                                onClick={() =>
+                  </>
+                }
+              >
+                {sectionLessons.length === 0 ? (
+                  <p className="kc-admin-table__empty">
+                    {t('adminNoLessonsInSection')}
+                  </p>
+                ) : (
+                  <AdminDataTable aria-label={section.title}>
+                    <thead>
+                      <tr>
+                        <th style={{ width: '4.5rem' }}>#</th>
+                        <th>{t('adminLessonTitle')}</th>
+                        <th>{t('adminLessonType')}</th>
+                        <th>
+                          {t('adminGoalWPM')} / {t('adminMinAccuracy')}
+                        </th>
+                        <th>{t('adminStatus')}</th>
+                        <th style={{ textAlign: 'right' }}>{t('adminEdit')}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {sectionLessons.map((lesson) => {
+                        const latestText =
+                          lesson.practiceTarget?.contentVersions?.[0]
+                            ?.contentText ?? '';
+                        return (
+                          <AdminEditableRow
+                            key={lesson.id}
+                            onEdit={() =>
+                              setMode({
+                                kind: 'lesson',
+                                lessonId: lesson.id,
+                              })
+                            }
+                          >
+                            <td className="font-mono-typing">
+                              <strong>#{lesson.courseOrdinal}</strong>
+                            </td>
+                            <td>
+                              <button
+                                type="button"
+                                className="kc-admin-table__title-btn"
+                                onClick={() => {
                                   setMode({
                                     kind: 'lesson',
                                     lessonId: lesson.id,
-                                  })
-                                }
+                                  });
+                                }}
                               >
-                                <td className="font-mono-typing">
-                                  <strong>#{lesson.courseOrdinal}</strong>
-                                </td>
-                                <td>
-                                  <button
-                                    type="button"
-                                    className="kc-admin-table__title-btn"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      setMode({
-                                        kind: 'lesson',
-                                        lessonId: lesson.id,
-                                      });
-                                    }}
-                                  >
-                                    {lesson.title}
-                                  </button>
-                                  <div className="kc-admin-list-sub font-mono-typing">
-                                    {lesson.slug}
-                                    {latestText
-                                      ? ` · "${latestText.slice(0, 44)}${latestText.length > 44 ? '…' : ''}"`
-                                      : ''}
-                                  </div>
-                                </td>
-                                <td>
-                                  <span className="kc-admin-id-pill font-mono-typing">
-                                    {lesson.lessonType}
-                                  </span>
-                                </td>
-                                <td className="font-mono-typing">
-                                  {lesson.lessonType === 'INTRO'
-                                    ? '—'
-                                    : `${lesson.goalWpm ?? 20} WPM · ${lesson.minAccuracy ?? 90}%`}
-                                </td>
-                                <td>
-                                  <AdminStatusBadge status={lesson.status} />
-                                </td>
-                                <td
-                                  style={{ textAlign: 'right' }}
-                                  className="kc-admin-table__action"
-                                >
-                                  {t('adminEdit')} →
-                                </td>
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
-                    </div>
-                  ))}
-              </section>
+                                {lesson.title}
+                              </button>
+                              <div className="kc-admin-list-sub font-mono-typing">
+                                {lesson.slug}
+                                {latestText
+                                  ? ` · "${latestText.slice(0, 44)}${latestText.length > 44 ? '…' : ''}"`
+                                  : ''}
+                              </div>
+                            </td>
+                            <td>
+                              <span className="kc-admin-id-pill font-mono-typing">
+                                {lesson.lessonType}
+                              </span>
+                            </td>
+                            <td className="font-mono-typing">
+                              {lesson.lessonType === 'INTRO'
+                                ? '—'
+                                : `${lesson.goalWpm ?? 20} WPM · ${lesson.minAccuracy ?? 90}%`}
+                            </td>
+                            <td>
+                              <AdminStatusBadge status={lesson.status} />
+                            </td>
+                            <td style={{ textAlign: 'right' }}>
+                              <AdminTableEditAction
+                                label={t('adminEdit')}
+                                aria-label={`${t('adminEdit')}: ${lesson.title}`}
+                                onClick={() =>
+                                  setMode({ kind: 'lesson', lessonId: lesson.id })
+                                }
+                              />
+                            </td>
+                          </AdminEditableRow>
+                        );
+                      })}
+                    </tbody>
+                  </AdminDataTable>
+                )}
+              </AdminCollapsibleSection>
             );
           })}
         </div>
@@ -866,7 +852,7 @@ export function AdminCurriculumPage() {
             {t('adminDescription')}
             <textarea name="description" rows={3} />
           </label>
-          <div className="kc-admin-modal-footer">
+          <AdminDialogFooter>
             <Button type="submit" variant="accent" disabled={busy}>
               {t('adminCreate')}
             </Button>
@@ -877,7 +863,7 @@ export function AdminCurriculumPage() {
             >
               {t('cancel')}
             </Button>
-          </div>
+          </AdminDialogFooter>
         </form>
       </AdminFormModal>
 
@@ -943,7 +929,7 @@ export function AdminCurriculumPage() {
                 defaultValue={activeCourse.description ?? ''}
               />
             </label>
-            <div className="kc-admin-modal-footer">
+            <AdminDialogFooter>
               <Button type="submit" variant="accent" disabled={busy}>
                 {t('adminSave')}
               </Button>
@@ -954,7 +940,7 @@ export function AdminCurriculumPage() {
               >
                 {t('cancel')}
               </Button>
-            </div>
+            </AdminDialogFooter>
           </form>
         )}
       </AdminFormModal>
@@ -987,7 +973,7 @@ export function AdminCurriculumPage() {
                 />
               </label>
             </div>
-            <div className="kc-admin-modal-footer">
+            <AdminDialogFooter>
               <Button type="submit" variant="accent" disabled={busy}>
                 {t('adminCreate')}
               </Button>
@@ -998,7 +984,7 @@ export function AdminCurriculumPage() {
               >
                 {t('cancel')}
               </Button>
-            </div>
+            </AdminDialogFooter>
           </form>
         )}
       </AdminFormModal>
@@ -1038,7 +1024,7 @@ export function AdminCurriculumPage() {
                 />
               </label>
             </div>
-            <div className="kc-admin-modal-footer">
+            <AdminDialogFooter>
               <Button type="submit" variant="accent" disabled={busy}>
                 {t('adminSave')}
               </Button>
@@ -1049,7 +1035,7 @@ export function AdminCurriculumPage() {
               >
                 {t('cancel')}
               </Button>
-            </div>
+            </AdminDialogFooter>
           </form>
         )}
       </AdminFormModal>
@@ -1132,7 +1118,8 @@ export function AdminCurriculumPage() {
                   {t('adminLessonType')}
                   <select
                     value={lessonType}
-                    onChange={(e) => setLessonType(e.target.value as LessonType)}
+                    onChange={(e) =>
+                      setLessonType(e.target.value as LessonType)}
                     disabled={busy}
                   >
                     <option value="INTRO">INTRO</option>
@@ -1212,7 +1199,7 @@ export function AdminCurriculumPage() {
                 </div>
               )}
 
-              <div className="kc-admin-modal-footer">
+              <AdminDialogFooter>
                 <Button
                   type="button"
                   variant="accent"
@@ -1241,12 +1228,14 @@ export function AdminCurriculumPage() {
                     {t('adminArchive')}
                   </Button>
                 )}
-              </div>
+              </AdminDialogFooter>
             </div>
 
             {activeLesson && (
               <div className="kc-drawer-section">
-                <div className="kc-admin-card-header" style={{ marginBottom: 0 }}>
+                <div
+                  className="kc-admin-card-header"
+                  style={{ marginBottom: 0 }}>
                   <h3 style={{ margin: 0, fontSize: '0.92rem' }}>
                     {t('adminContentVersions')}
                   </h3>

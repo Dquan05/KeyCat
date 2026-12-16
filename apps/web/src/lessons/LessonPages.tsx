@@ -72,6 +72,7 @@ export function LessonsPage() {
   const [sections, setSections] = useState<Section[]>([]);
   const [items, setItems] = useState<Lesson[]>([]);
   const [filter, setFilter] = useState('');
+  const [term, setTerm] = useState('');
   const [cursor, setCursor] = useState('');
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [error, setError] = useState('');
@@ -115,7 +116,7 @@ export function LessonsPage() {
     let active = true;
     setLoading(true);
     setError('');
-    void getLessons({ cursor, lessonType: filter, courseId: courseId || undefined })
+    void getLessons({ cursor, lessonType: filter, courseId: courseId || undefined, term })
       .then(({ data, meta }) => {
         if (!active) return;
         setItems((old) => (cursor ? [...old, ...data.items] : data.items));
@@ -130,7 +131,7 @@ export function LessonsPage() {
     return () => {
       active = false;
     };
-  }, [cursor, filter, courseId, retry]);
+  }, [cursor, filter, courseId, retry, term]);
 
   function selectFilter(nextFilter: string) {
     setItems([]);
@@ -255,6 +256,15 @@ export function LessonsPage() {
         </div>
       )}
 
+      <label>
+        {t('search')}
+        <input type="search" maxLength={100} value={term} onChange={(event) => {
+          setCursor('');
+          setNextCursor(null);
+          setItems([]);
+          setTerm(event.target.value);
+        }} />
+      </label>
       <div
         className="kc-lessons-filter-bar"
         role="tablist"

@@ -3,8 +3,18 @@ import { page, requireUuid } from '../catalog/catalog.service';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../persistence/prisma.service';
 import { approvedSpeedConfig } from '../speed/speed.service';
+import { PLACEMENT_MATCHES } from '../duels/duel-rules';
 
-const boards = ['LESSONS_TOTAL', 'SPEED_TEST', 'CONTRIBUTORS', 'GAMES_TOTAL'];
+const boards = [
+  'LESSONS_TOTAL',
+  'SPEED_TEST',
+  'CONTRIBUTORS',
+  'GAMES_TOTAL',
+  'DUELS_RATING',
+  'DUELS_RATING_VI',
+  'DUELS_RATING_EN',
+  'DILIGENCE',
+];
 const periods = ['all_time', 'weekly', 'monthly'];
 const invalid = (message: string) =>
   new BadRequestException({ code: 'INVALID_FILTER', message });
@@ -14,6 +24,7 @@ type Row = {
   username: string | null;
   rank: bigint | null;
   ownRank: bigint | null;
+  ownMetric: Prisma.Decimal | bigint | null;
   metric: Prisma.Decimal | bigint | null;
   stars: bigint | null;
   duration: Prisma.Decimal | null;
@@ -47,6 +58,57 @@ function lessons(from: Prisma.Sql) {
     ) best
     GROUP BY user_id
   `;
+}
+
+const allTimeLessons = Prisma.sql`
+  SELECT progress.user_id, sum(progress.ranking_score) AS metric,
+    sum(progress.ranking_stars) AS stars, sum(progress.best_duration_ms) AS duration,
+    NULL::numeric AS accuracy, NULL::timestamptz AS achieved_at, NULL::bigint AS public_templates
+  FROM lesson_progress progress
+  JOIN lessons lesson ON lesson.id = progress.lesson_id
+  JOIN courses course ON course.id = lesson.course_id
+  JOIN users player ON player.id = progress.user_id
+  WHERE progress.ranking_score IS NOT NULL
+    AND lesson.status = 'PUBLISHED' AND lesson.is_active AND course.status = 'PUBLISHED'
+    AND player.status = 'ACTIVE' AND player.deleted_at IS NULL
+  GROUP BY progress.user_id`;
+
+const duelRatings = Prisma.sql`
+  SELECT rating.user_id, rating.rating AS metric, NULL::bigint AS stars,
+    NULL::numeric AS duration, NULL::numeric AS accuracy,
+    NULL::timestamptz AS achieved_at, NULL::bigint AS public_templates
+  FROM duel_ratings rating
+  JOIN users player ON player.id = rating.user_id
+  WHERE rating.matches >= ${PLACEMENT_MATCHES}
+    AND player.status = 'ACTIVE' AND player.email_verified_at IS NOT NULL AND player.deleted_at IS NULL`;
+
+function raceRatings(language: string) {
+  return Prisma.sql`
+    SELECT rating.user_id, rating.rating AS metric, NULL::bigint AS stars,
+      NULL::numeric AS duration, NULL::numeric AS accuracy,
+      NULL::timestamptz AS achieved_at, NULL::bigint AS public_templates
+    FROM duel_race_ratings rating JOIN users player ON player.id = rating.user_id
+    WHERE rating.language = ${language} AND rating.matches >= ${PLACEMENT_MATCHES}
+      AND player.status = 'ACTIVE' AND player.email_verified_at IS NOT NULL AND player.deleted_at IS NULL`;
+}
+
+function diligence(from: Prisma.Sql) {
+  return Prisma.sql`
+    SELECT user_id, sum(stars) AS metric, NULL::bigint AS stars,
+      NULL::numeric AS duration, NULL::numeric AS accuracy,
+      NULL::timestamptz AS achieved_at, NULL::bigint AS public_templates
+    FROM (
+      SELECT attempt.user_id, target.lesson_id, max(result.stars) AS stars
+      FROM practice_results result
+      JOIN practice_attempts attempt ON attempt.id = result.attempt_id
+      JOIN practice_targets target ON target.id = attempt.target_id
+      JOIN users player ON player.id = attempt.user_id
+      WHERE result.verified AND result.stars > 0 AND target.lesson_id IS NOT NULL
+        AND attempt.status = 'COMPLETED' AND attempt.mode = 'LESSON'
+        AND result.finalized_at BETWEEN ${from} AND CURRENT_TIMESTAMP
+        AND player.status = 'ACTIVE' AND player.deleted_at IS NULL
+      GROUP BY attempt.user_id, target.lesson_id
+    ) best GROUP BY user_id`;
 }
 
 function speed(from: Prisma.Sql, comparisonGroup: string) {
@@ -115,6 +177,8 @@ export class LeaderboardsService {
     );
     if (!boards.includes(boardKey) || !periods.includes(period))
       throw invalid('Invalid leaderboard or period');
+    if (boardKey.startsWith('DUELS_RATING') && period !== 'all_time')
+      throw invalid('Duel Elo is an all-time leaderboard');
     if (
       (boardKey === 'SPEED_TEST') !== Boolean(speedConfigId) ||
       (boardKey !== 'SPEED_TEST' && speedConfigId !== undefined)
@@ -132,6 +196,7 @@ export class LeaderboardsService {
           status: 'COMING_SOON',
           items: [],
           myRank: null,
+          myMetric: null,
           updatedAt: new Date(),
         },
         meta,
@@ -142,8 +207,17 @@ export class LeaderboardsService {
       period === 'all_time'
         ? Prisma.sql`'-infinity'::timestamptz`
         : Prisma.sql`date_trunc(${period === 'weekly' ? 'week' : 'month'}, CURRENT_TIMESTAMP, 'Asia/Ho_Chi_Minh')`;
-    let scores = lessons(from);
+    let scores = period === 'all_time' ? allTimeLessons : lessons(from);
     let order = Prisma.sql`metric DESC, stars DESC NULLS LAST, duration ASC NULLS LAST`;
+    if (boardKey.startsWith('DUELS_RATING') || boardKey === 'DILIGENCE') {
+      scores =
+        boardKey === 'DILIGENCE'
+          ? diligence(from)
+          : boardKey === 'DUELS_RATING'
+            ? duelRatings
+            : raceRatings(boardKey === 'DUELS_RATING_VI' ? 'vi' : 'en');
+      order = Prisma.sql`metric DESC`;
+    }
     if (boardKey === 'CONTRIBUTORS') {
       scores = contributors(from);
       order = Prisma.sql`metric DESC, public_templates DESC`;
@@ -183,9 +257,9 @@ export class LeaderboardsService {
       ), anchor AS (
         SELECT position FROM ranked WHERE user_id = ${cursor}::uuid
       ), personal AS (
-        SELECT rank FROM ranked WHERE user_id = ${userId}::uuid
+        SELECT rank, metric FROM ranked WHERE user_id = ${userId}::uuid
       )
-      SELECT selected.*, player.username, personal.rank AS "ownRank", CURRENT_TIMESTAMP AS "updatedAt",
+      SELECT selected.*, player.username, personal.rank AS "ownRank", personal.metric AS "ownMetric", CURRENT_TIMESTAMP AS "updatedAt",
         (${cursor}::uuid IS NOT NULL AND anchor.position IS NULL) AS "missingCursor"
       FROM (SELECT 1) input
       LEFT JOIN anchor ON true
@@ -228,6 +302,7 @@ export class LeaderboardsService {
         : [],
     );
     const ownRank = rows[0]?.ownRank;
+    const ownMetric = rows[0]?.ownMetric;
     return {
       data: {
         boardKey,
@@ -235,6 +310,7 @@ export class LeaderboardsService {
         status: 'AVAILABLE',
         items,
         myRank: ownRank == null ? null : Number(ownRank),
+        myMetric: ownMetric == null ? null : Number(ownMetric),
         updatedAt: rows[0]?.updatedAt,
       },
       meta: {

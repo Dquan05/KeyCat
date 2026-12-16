@@ -7,6 +7,7 @@ import {
   HttpCode,
   Inject,
   Param,
+  Patch,
   Post,
   Req,
   UseGuards,
@@ -19,6 +20,7 @@ import {
 } from '../auth/auth.guard';
 import { PracticeService } from './practice.service';
 import { AssessmentAnalysisService } from './assessment-analysis.service';
+import { CoachKnowledgeService } from './coach-knowledge.service';
 
 type RequestContext = AuthenticatedRequest & { requestId: string };
 const envelope = (data: unknown, request: RequestContext) => ({
@@ -141,11 +143,32 @@ export class AssessmentAnalysisAdminController {
   constructor(
     @Inject(AssessmentAnalysisService)
     private readonly analysis: AssessmentAnalysisService,
+    @Inject(CoachKnowledgeService) private readonly knowledge: CoachKnowledgeService,
   ) {}
 
   @Get()
   async operations(@Req() request: RequestContext) {
     return envelope(await this.analysis.operations(), request);
+  }
+
+  @Get('knowledge')
+  async documents(@Req() request: RequestContext) {
+    return envelope({ items: await this.knowledge.list() }, request);
+  }
+
+  @Post('knowledge')
+  async createDocument(@Body() body: unknown, @Req() request: RequestContext) {
+    return envelope(await this.knowledge.save(body, { userId: request.principal!.userId, requestId: request.requestId }), request);
+  }
+
+  @Patch('knowledge/:id')
+  async updateDocument(@Param('id') id: string, @Body() body: unknown, @Req() request: RequestContext) {
+    return envelope(await this.knowledge.save(body, { userId: request.principal!.userId, requestId: request.requestId }, id), request);
+  }
+
+  @Post('knowledge/:id/reindex')
+  async reindex(@Param('id') id: string, @Req() request: RequestContext) {
+    return envelope(await this.knowledge.reindex(id), request);
   }
 
   @Post('fixture')

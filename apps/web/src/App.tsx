@@ -27,6 +27,7 @@ import { LeaderboardsPage } from './leaderboards/LeaderboardsPage';
 import { TemplatePage, TemplatesPage } from './templates/TemplatesPages';
 import { clearPracticeStorage, PracticePage } from './practice/PracticePages';
 import { TypingAssessmentPage } from './practice/TypingAssessmentPage';
+import { TypingCheckLayout } from './practice/TypingCheckLayout';
 import { DashboardPage, HistoryPage } from './progress/ProgressPages';
 import { LocaleContext, useT } from './Locale';
 import { PublicShell, WorkspaceShell } from './components/SiteShell';
@@ -47,8 +48,26 @@ const AdminAssessmentAiPage = lazy(async () => ({
 const CatHousePage = lazy(async () => ({
   default: (await import('./cat-house/CatHousePage')).CatHousePage,
 }));
+const PaymentsPage = lazy(async () => ({
+  default: (await import('./cat-house/PaymentsPage')).PaymentsPage,
+}));
+const AdminPaymentOrdersPage = lazy(async () => ({
+  default: (await import('./admin/AdminPaymentOrdersPage')).AdminPaymentOrdersPage,
+}));
+const AdminRewardCodesPage = lazy(async () => ({
+  default: (await import('./admin/AdminRewardCodesPage')).AdminRewardCodesPage,
+}));
+const CoachKnowledgePage = lazy(async () => ({
+  default: (await import('./admin/CoachKnowledgePage')).CoachKnowledgePage,
+}));
 const ResultPage = lazy(async () => ({
   default: (await import('./practice/ResultPage')).ResultPage,
+}));
+const DuelsPage = lazy(async () => ({
+  default: (await import('./duels/DuelsPage')).DuelsPage,
+}));
+const AdminDuelBanksPage = lazy(async () => ({
+  default: (await import('./admin/AdminDuelBanksPage')).AdminDuelBanksPage,
 }));
 
 function RouteLoading() {
@@ -75,7 +94,6 @@ export function AppRoutes({
   session,
   onLogin = () => {},
   onLogout = async () => {},
-  onChanged = () => {},
   onProfileUpdated = () => {},
   settings = defaultSettings,
   saveSettings = async () => {},
@@ -83,7 +101,6 @@ export function AppRoutes({
   session: Account | Session | null;
   onLogin?: (user: Account) => void;
   onLogout?: () => Promise<void>;
-  onChanged?: () => void;
   onProfileUpdated?: (user: Account) => void;
   settings?: Settings;
   saveSettings?: (changes: Partial<Settings>) => Promise<void>;
@@ -94,7 +111,11 @@ export function AppRoutes({
   return (
     <LocaleContext.Provider value={settings.uiLanguage}>
       <ToastProvider>
-        <ShopLoadoutProvider signedIn={!!session} themeMode={settings.theme}>
+        <ShopLoadoutProvider
+          key={session && 'id' in session ? session.id : (session?.role ?? 'guest')}
+          signedIn={!!session}
+          themeMode={settings.theme}
+        >
       <Routes>
         <Route element={<PublicShell {...shellProps} />}>
           <Route index element={<LandingPage signedIn={!!session} />} />
@@ -132,7 +153,7 @@ export function AppRoutes({
           <Route path="explore" element={<ExplorePage />} />
           <Route
             path="leaderboards"
-            element={<LeaderboardsPage signedIn={!!session} />}
+            element={<LeaderboardsPage signedIn={!!session} session={session} />}
           />
           <Route
             path="explore/:templateId"
@@ -140,23 +161,29 @@ export function AppRoutes({
               <ExploreTemplatePage account={session as Account | null} />
             }
           />
+          <Route element={<RequireSession session={session} preserveDuelInvite />}>
+            <Route
+              path="duels"
+              element={
+                <Suspense fallback={<RouteLoading />}>
+                  <DuelsPage />
+                </Suspense>
+              }
+            />
+          </Route>
           <Route element={<RequireSession session={session} />}>
             <Route
               path="dashboard"
               element={<DashboardPage theme={settings.theme} />}
             />
             <Route path="lessons" element={<LessonsPage />} />
-            <Route
-              path="typing-assessment"
-              element={<TypingAssessmentPage account={session as Account} />}
-            />
+            <Route element={<TypingCheckLayout />}>
+              <Route path="typing-assessment" element={<TypingAssessmentPage account={session as Account} />} />
+              <Route path="speed-test" element={<SpeedPage account={session as Account} />} />
+            </Route>
             <Route
               path="lessons/:lessonId"
               element={<LessonDetailPage account={session as Account} />}
-            />
-            <Route
-              path="speed-test"
-              element={<SpeedPage account={session as Account} />}
             />
             <Route
               path="practice/:attemptId"
@@ -181,6 +208,10 @@ export function AppRoutes({
               }
             />
             <Route path="history" element={<HistoryPage />} />
+            <Route
+              path="cat-house/payments"
+              element={<Suspense fallback={<RouteLoading />}><PaymentsPage /></Suspense>}
+            />
             <Route path="templates" element={<TemplatesPage />} />
             <Route
               path="templates/new"
@@ -214,7 +245,7 @@ export function AppRoutes({
             />
             <Route
               path="settings/password"
-              element={<ChangePasswordPage onChanged={onChanged} />}
+              element={<ChangePasswordPage />}
             />
           </Route>
         </Route>
@@ -229,6 +260,7 @@ export function AppRoutes({
             <Route path="sections" element={<AdminCurriculumPage />} />
             <Route path="lessons" element={<AdminCurriculumPage />} />
             <Route path="speed-configs" element={<AdminSpeedConfigsPage />} />
+            <Route path="duel-banks" element={<Suspense fallback={<RouteLoading />}><AdminDuelBanksPage /></Suspense>} />
             <Route path="moderation" element={<AdminModerationPage />} />
             <Route
               path="template-reviews"
@@ -269,6 +301,15 @@ export function AppRoutes({
               }
             />
             <Route path="site-config" element={<AdminSiteConfigPage />} />
+            <Route
+              path="coach-knowledge"
+              element={<Suspense fallback={<RouteLoading />}><CoachKnowledgePage /></Suspense>}
+            />
+            <Route
+              path="payment-orders"
+              element={<Suspense fallback={<RouteLoading />}><AdminPaymentOrdersPage /></Suspense>}
+            />
+            <Route path="reward-codes" element={<Suspense fallback={<RouteLoading />}><AdminRewardCodesPage /></Suspense>} />
             <Route
               path="site-settings"
               element={<AdminSiteConfigPage defaultTab="settings" />}
@@ -411,10 +452,6 @@ export default function App() {
           }
           onLogout={async () => {
             await logout();
-            clearPracticeStorage();
-            changeSession(null);
-          }}
-          onChanged={() => {
             clearPracticeStorage();
             changeSession(null);
           }}

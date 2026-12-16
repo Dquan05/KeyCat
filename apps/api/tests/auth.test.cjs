@@ -31,14 +31,17 @@ test('admin sign-in issues a session only if the account is still an admin', asy
     role: 'MEMBER',
     status: 'ACTIVE',
     passwordHash: await argon2.hash(password),
+    onlineDay: null,
   };
   const admin = { ...member, role: 'ADMIN' };
   let initialAccount = member;
   let lockedAccount = member;
   const create = t.mock.fn(async () => ({ id: randomUUID() }));
+  const recordOnlineDay = t.mock.fn(async () => 1);
   const prisma = {
     authRateLimit: { deleteMany: async () => ({ count: 0 }) },
     $queryRaw: async () => [{ count: 1 }],
+    $executeRaw: recordOnlineDay,
     user: { findUnique: async () => initialAccount },
     $transaction: async (run) =>
       run({
@@ -61,6 +64,7 @@ test('admin sign-in issues a session only if the account is still an admin', asy
   initialAccount = admin;
   await assert.rejects(signIn, unauthorized);
   assert.equal(create.mock.callCount(), 0);
+  assert.equal(recordOnlineDay.mock.callCount(), 0);
   assert.equal(cookie.mock.callCount(), 0);
 
   lockedAccount = admin;
@@ -68,6 +72,7 @@ test('admin sign-in issues a session only if the account is still an admin', asy
   assert.equal(result.data.user.role, 'ADMIN');
   assert.ok(result.data.accessToken);
   assert.equal(create.mock.callCount(), 1);
+  assert.equal(recordOnlineDay.mock.callCount(), 1);
   assert.equal(cookie.mock.callCount(), 1);
 });
 
@@ -232,18 +237,31 @@ test(
         auth.login({ email, password: firstPassword }, `${marker}-old`),
         (error) => error.getStatus() === 401,
       );
-      await auth.login({ email, password: secondPassword }, `${marker}-new`);
+      const currentLogin = await auth.login(
+        { email, password: secondPassword },
+        `${marker}-new`,
+      );
+      const current = await auth.authenticate(
+        `Bearer ${currentLogin.accessToken}`,
+      );
       await assert.rejects(
-        auth.changePassword(userId, {
+        auth.changePassword(userId, current.sessionId, {
           currentPassword: 'wrong',
           newPassword: thirdPassword,
         }),
         (error) => error.getStatus() === 401,
       );
-      await auth.changePassword(userId, {
+      const changed = await auth.changePassword(userId, current.sessionId, {
         currentPassword: secondPassword,
         newPassword: thirdPassword,
       });
+      assert.equal(
+        (await auth.authenticate(`Bearer ${changed.accessToken}`)).userId,
+        userId,
+      );
+      await assert.rejects(
+        auth.authenticate(`Bearer ${currentLogin.accessToken}`),
+      );
       await assert.rejects(
         auth.login({ email, password: secondPassword }, `${marker}-second`),
         (error) => error.getStatus() === 401,

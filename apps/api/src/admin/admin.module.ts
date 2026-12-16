@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { AuthModule } from '../auth/auth.module';
 import { CatHouseModule } from '../cat-house/cat-house.module';
+import { MediaModule } from '../media/media.module';
 import { AdminController } from './admin.controller';
 import { AdminContentService } from './admin-content.service';
 import { AdminOperationsService } from './admin-operations.service';
@@ -12,7 +13,7 @@ import { ModerationService } from './moderation.service';
 import { PublicSiteController } from './public-site.controller';
 
 @Module({
-  imports: [AuthModule, CatHouseModule],
+  imports: [AuthModule, CatHouseModule, MediaModule],
   controllers: [
     AdminController,
     AdminShopController,

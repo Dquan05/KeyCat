@@ -7,7 +7,7 @@ import {
   TbSettings,
   TbUser,
 } from 'react-icons/tb';
-import { Link } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { apiMessage, apiRequest, type Account } from '../auth/auth-api';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
@@ -43,6 +43,43 @@ const avatars = [
   { url: '/brand/ketycat-mark.png', label: 'avatarLogo' },
 ] as const;
 
+function GoogleSignInCard({
+  profile,
+  busy,
+  onUpdate,
+}: {
+  profile: Account;
+  busy: boolean;
+  onUpdate: (linked: boolean) => Promise<void>;
+}) {
+  const t = useT();
+  const linked = profile.linkedProviders?.includes('GOOGLE') ?? false;
+  return (
+    <Card className="kc-modern-form">
+      <h2>{t('googleSignIn')}</h2>
+      {linked && <p>{t('googleLinked')}</p>}
+      {!linked && !profile.emailVerified && <p>{t('googleLinkVerify')}</p>}
+      {linked && profile.hasPassword === false && (
+        <p>
+          {t('googleUnlinkSetPassword')}{' '}
+          <Link to="/settings/password">{t('setPassword')}</Link>
+        </p>
+      )}
+      <Button
+        type="button"
+        variant="outline"
+        disabled={
+          busy ||
+          (linked ? profile.hasPassword === false : !profile.emailVerified)
+        }
+        onClick={() => void onUpdate(linked)}
+      >
+        {busy ? t('loading') : t(linked ? 'unlinkGoogle' : 'linkGoogle')}
+      </Button>
+    </Card>
+  );
+}
+
 export function ProfilePage({
   account,
   settings,
@@ -74,6 +111,8 @@ export function ProfilePage({
   const [notice, setNotice] = useState('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [updatingGoogle, setUpdatingGoogle] = useState(false);
+  const [params, setParams] = useSearchParams();
 
   async function load() {
     setLoading(true);
@@ -93,6 +132,47 @@ export function ProfilePage({
     if (!settingsOnly) void load();
   }, [settingsOnly]);
 
+  useEffect(() => {
+    if (settingsOnly || loading) return;
+    const linked = params.has('oauthLinked');
+    if (linked) setNotice(t('googleLinked'));
+    else if (params.has('oauthError')) setError(t('authGoogleFailed'));
+    else return;
+    const next = new URLSearchParams(params);
+    next.delete('oauthLinked');
+    next.delete('oauthError');
+    setParams(next, { replace: true });
+  }, [loading, params, setParams, settingsOnly, t]);
+
+  async function updateGoogle(linked: boolean) {
+    setError('');
+    setNotice('');
+    setUpdatingGoogle(true);
+    try {
+      if (!linked) {
+        const { data } = await apiRequest<{ url: string }>(
+          '/auth/google/link',
+          { method: 'POST' },
+        );
+        window.location.assign(data.url);
+        return;
+      }
+      const { data } = await apiRequest<Account>('/me/oauth/google', {
+        method: 'DELETE',
+      });
+      setProfile((current) => ({
+        ...current,
+        linkedProviders: data.linkedProviders,
+      }));
+      onProfileUpdated?.(data);
+      setNotice(t('googleUnlinked'));
+    } catch (cause) {
+      setError(apiMessage(cause));
+    } finally {
+      setUpdatingGoogle(false);
+    }
+  }
+
   async function saveProfile(event: FormEvent) {
     event.preventDefault();
     setSaving(true);
@@ -104,7 +184,9 @@ export function ProfilePage({
         body: {
           displayName: profile.displayName || '',
           timezone: profile.timezone || '',
-          avatarUrl: profile.avatarUrl || '',
+          ...((profile.avatarUrl ?? '') !== savedAvatar
+            ? { avatarUrl: profile.avatarUrl || '' }
+            : {}),
         },
       });
       setProfile(data);
@@ -223,11 +305,7 @@ export function ProfilePage({
         </Card>
       )}
 
-      <div
-        className={
-          settingsOnly ? 'kc-settings-single' : 'kc-profile-grid'
-        }
-      >
+      <div className={settingsOnly ? 'kc-settings-single' : 'kc-profile-grid'}>
         {!settingsOnly && !loading && (
           <div className="kc-profile-col">
             <form className="card kc-modern-form" onSubmit={saveProfile}>
@@ -305,6 +383,11 @@ export function ProfilePage({
               </Button>
             </form>
 
+            <GoogleSignInCard
+              profile={profile}
+              busy={updatingGoogle}
+              onUpdate={updateGoogle}
+            />
             {account.role === 'MEMBER' && <HideRequestPanel />}
           </div>
         )}

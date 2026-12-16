@@ -89,9 +89,13 @@
 | POST | `/auth/logout` | Auth/refresh cookie | optional session scope TBD | revoke current session; clear refresh cookie |
 | POST | `/auth/forgot-password` | Guest | `email` | generic accepted (avoid enumeration) |
 | POST | `/auth/reset-password` | Guest | `token,newPassword` | success, invalidate reset token/sessions by policy |
-| GET | `/me` | Member | — | profile, roles, verify/status, settings summary |
+| GET | `/me` | Member | — | profile, roles, verify/status, `hasPassword`, `linkedProviders` |
 | PATCH | `/me` | Member owner | whitelisted `displayName, timezone, avatarUrl?` | sanitized profile |
-| POST | `/me/password` | Member owner | `currentPassword,newPassword` | success; session rotation policy TBD |
+| POST | `/me/password` | Member owner | `newPassword`, `currentPassword` required when a password already exists | `changed, accessToken`; replaces refresh cookie and revokes previous sessions |
+| GET | `/auth/google` | Guest | — | redirects to Google with OAuth state |
+| POST | `/auth/google/link` | Verified Member | — | OAuth link URL and state cookie bound to the current session |
+| GET | `/auth/google/callback` | OAuth state cookie | `code,state` | completes sign-in or account linking |
+| DELETE | `/me/oauth/google` | Member owner | — | updated profile; cannot remove the only sign-in method |
 | GET | `/me/settings` | Member owner | — | `uiLanguage, theme, typingFont, fontSize, showKeyboard, showHands, soundEnabled` |
 | PATCH | `/me/settings` | Member owner | subset of allowed settings | validated settings |
 
@@ -117,7 +121,7 @@ Response shape:
 |---|---|---|---|---|
 | GET | `/courses` | Member | `cursor?, limit?, status?` (status exposed = published only) | course summaries, cursor |
 | GET | `/courses/:courseId/sections` | Member | `cursor?, limit?` | sections ordered by `orderIndex` |
-| GET | `/lessons` | Member | `courseId?, sectionId?, lessonType?, cursor?, limit?` | published/active lessons ordered by course ordinal; progress summary |
+| GET | `/lessons` | Member | `courseId?, sectionId?, lessonType?, query?, cursor?, limit?` | published/active lessons ordered by course ordinal; progress summary |
 | GET | `/lessons/:lessonId` | Member | — | title, type, goals, available state, targetId, best progress; no private draft text |
 | GET | `/me/progress` | Member owner | `courseId?,cursor?,limit?` | best Lesson stats + completion summary |
 
@@ -352,6 +356,38 @@ Example review decision:
 
 If two Admins decide concurrently or `contentVersionId` does not match the pending submission, the conflicting request returns `409 REVIEW_CONFLICT` or `TEMPLATE_VERSION_CONFLICT`. A rejection or hide requires a reason. Under D-07, editing, submitting or rejecting a draft keeps the existing public version. Approval moves the public pointer only to the approved submission, even if the owner has since saved a newer draft. Hide clears the public pointer and preserves any pending review.
 
+### Chuỗi online, mã thưởng và nạp Xu Cá
+
+`GET /me/cat-house` trả `onlineStreak` cùng số dư và điểm tích lũy. Máy chủ tính tối đa một ngày khi đăng nhập, khôi phục hoặc sử dụng phiên hợp lệ trong ngày `Asia/Ho_Chi_Minh`. Bỏ qua một ngày sẽ bắt đầu chuỗi mới ở lần hoạt động tiếp theo. Chuỗi này được ghi nhận từ khi triển khai.
+
+| Method và đường dẫn | Quy tắc |
+|---|---|
+| `POST /me/cat-house/reward-codes/redeem` | Gửi `{ code }`, nhận `{ fish, balance }`. Mỗi tài khoản dùng một lần cho mỗi mã. Thao tác ghi sổ loại `REWARD_CODE` và cập nhật số dư trong một giao dịch. |
+| `GET /admin/reward-codes` | Admin đọc danh sách mã theo `limit` và `cursor`, gồm hạn dùng, giới hạn và lượt đã đổi. |
+| `POST /admin/reward-codes` | Admin tạo mã với `{ code, fish, maxUses, expiresAt }`. Mã lưu dạng chữ hoa, dài 4–40 ký tự và dùng chữ ASCII, số hoặc dấu gạch ngang. `expiresAt` là thời điểm ISO có múi giờ. |
+| `GET /admin/payment-orders` | Admin tra cứu có phân trang theo `status` (`PENDING`, `PAID`, `CANCELLED`, `EXPIRED`) và `search` (mã đơn, UUID đơn/tài khoản, tên đăng nhập hoặc email). |
+
+Mã sai, đã dùng, hết hạn hoặc hết lượt trả lỗi riêng để giao diện báo đúng trạng thái. Luồng nạp dùng các gói và cổng thanh toán đã cấu hình.
+
+### Đấu gõ trực tiếp
+
+Các endpoint dưới đây yêu cầu tài khoản đang hoạt động và email đã xác minh. Đua hoàn thành chọn `language` là `vi` hoặc `en` khi tìm trận hoặc tạo phòng. Mỗi ngôn ngữ có hàng chờ và Elo riêng. Đấu nhanh có ba màn Dễ, Trung bình và Khó. Phòng mời dùng mã phòng, hỗ trợ 2–6 người và 1–5 màn có độ khó bốc ngẫu nhiên. Thay đổi cấu hình phòng yêu cầu người chơi sẵn sàng lại.
+
+| Endpoint | Hành vi |
+| --- | --- |
+| `GET /duels` | Đọc phòng hoặc trận đang hoạt động của tài khoản, cùng hạn chờ ghép nếu đang tìm. |
+| `GET /duels/:id` | Đọc trạng thái hoặc kết quả trận theo quyền thành viên. |
+| `GET /duels/updates` | SSE có xác thực. Gửi tín hiệu đọc lại trạng thái và tiến độ tạm tính cho thành viên. |
+| `POST /duels/actions` | Nhận `action` gồm `create`, `join`, `ready`, `configure`, `start`, `leave`, `search` hoặc `cancelSearch`. |
+| `POST /duels/:id/progress` | Nhận số ván và số ký tự đúng tạm tính trong thời gian gõ. |
+| `POST /duels/:id/finish` | Phát lại chuỗi sự kiện cho màn hiện tại và cấp màn kế tiếp khi toàn bộ đề khớp. Nộp lại cùng màn trả trạng thái đã ghi. |
+
+Server khóa cùng bộ đề cho cả trận và gửi từng màn theo tiến độ của từng người. Người về đích được xếp theo thời gian server nhận bài hoàn thành hợp lệ. Thao tác `leave` trong đua hoàn thành giữ người bỏ cuộc trong kết quả. Người bỏ cuộc đầu tiên xếp cuối và mỗi người bỏ cuộc tiếp theo nhận hạng ngay trên đó. Trận chốt khi chỉ còn tối đa một người chưa về đích và chưa bỏ cuộc. Người còn lại nhận hạng kế tiếp sau nhóm về đích. Trong 1v1, lần về đích hoặc bỏ cuộc đầu tiên chốt trận. API trả `race.players[].forfeited` và `rank` để hiển thị kết quả. Trận hết hạn sau 15 phút tính từ lúc bắt đầu nếu chưa chốt.
+
+Mỗi người nhận 2 Cá cho lần đầu tự hoàn tất đủ ba màn đấu nhanh trong ngày Việt Nam, theo giao dịch `DUEL_COMPLETION`. Elo đấu nhanh tính theo thắng thua từng ngôn ngữ, kể cả khi đối thủ bỏ cuộc, với tối đa hai trận tính Elo cho cùng cặp đối thủ trong ngày. Trận tính giờ cũ giữ dữ liệu và cách chấm.
+
+Admin dùng `GET/PATCH /admin/duel-banks` để đọc và xuất bản bộ đề. `POST /admin/duel-banks/preview` kiểm tra tệp trước khi nhập, và `POST /admin/duel-banks/import` gộp mục mới trong một transaction. Định dạng là `{"banks":[{"language":"vi","difficulty":"easy","entries":["mèo","trăng"]}]}`. Đề đã chọn cho trận được lưu thành bản chụp riêng.
+
 ## 6. Leaderboards — FR-08
 
 | Method | Endpoint | Auth | Query | Response |
@@ -359,7 +395,7 @@ If two Admins decide concurrently or `contentVersionId` does not match the pendi
 | GET | `/leaderboards` | Guest/Member under D-06 | `boardKey,period?,speedConfigId?,cursor?,limit?` | rank, user, metric, tie-break info, updatedAt and `myRank` for the signed-in Member in this scope |
 | GET | `/leaderboards/speed-configs` | Guest/Member under D-06 | — | Public metadata for official configurations available as Speed Test filters |
 
-**Supported board keys:** `LESSONS_TOTAL`, `SPEED_TEST`, `CONTRIBUTORS`, `GAMES_TOTAL` (empty/no games in MVP). **[LOCKED–PRD]** never merge their metrics.
+**Supported board keys:** `LESSONS_TOTAL`, `SPEED_TEST`, `CONTRIBUTORS`, `GAMES_TOTAL`, `DUELS_RATING`, `DUELS_RATING_VI`, `DUELS_RATING_EN` và `DILIGENCE`. Mỗi bảng dùng chỉ số riêng.
 
 | Board | Source & ranking metric | Guardrails |
 |---|---|---|
@@ -367,6 +403,11 @@ If two Admins decide concurrently or `contentVersionId` does not match the pendi
 | SPEED_TEST | Best verified effective WPM | Compare compatible official configurations per D-02 and A-05. Break ties by first-try accuracy descending, then result timestamp ascending. |
 | CONTRIBUTORS | Unique distinct verified users who complete an author's public templates | Exclude author self-play and invalid/private/removed attempts. Count completions of superseded approved versions while their template remains public. Break ties by number of public templates descending. |
 | GAMES_TOTAL | No playable advanced games in MVP | Empty / coming soon; never copy Speed score |
+| DUELS_RATING | Elo đấu tính giờ trước đây | Lưu thành tích cũ. |
+| DUELS_RATING_VI / DUELS_RATING_EN | Elo đua hoàn thành 1v1 theo ngôn ngữ | Xuất hiện sau 5 trận được tính Elo ở ngôn ngữ tương ứng. |
+| DILIGENCE | Tổng số sao cao nhất đã đạt theo từng bài học | Chỉ cộng kết quả bài học đã xác minh. |
+
+`GET /me/progress/summary` trả thêm `lessonStreak`, số ngày liên tiếp hoàn thành ít nhất một bài học có kết quả xác minh, theo ngày Việt Nam.
 
 **[D-03]** Periods are `all_time` (default), `weekly` and `monthly`. Weekly starts on Monday at 00:00 and monthly on day one at 00:00 in `Asia/Ho_Chi_Minh`. Equal metrics and tie-break values share a rank. User ID stabilizes the display order. Member rank is scoped to the same filters and available outside the current page. A Member with no qualifying result receives an unranked state. Results affected by removed Lessons, hidden templates or suspended/hidden accounts are excluded from public ranks. Unsupported config or period returns 400 `INVALID_FILTER`.
 
@@ -413,7 +454,7 @@ Example list envelope:
 
 **ADMIN-02 metadata scope (approved 20/11/2026):** `site-settings` chỉ cho phép `maintenanceNotice` và `footerText` (chuỗi tối đa 200 ký tự, có thể rỗng). Theme chỉ nhận key `light`/`dark` và bốn token màu `background`, `surface`, `text`, `accent` theo định dạng `#RRGGBB`. Banner image chỉ nhận đường dẫn asset nội bộ `/assets/...` với đuôi ảnh hợp lệ; target chỉ nhận route nội bộ. Các khóa auth/scoring và URL từ xa không được phép ghi qua các endpoint này.
 
-**Media [optional, needs limits D-08]:** if avatar/banner upload enabled, propose `POST /me/avatar` and `POST /admin/banners/:id/image` with validated MIME, size, object storage; **not mandatory as operational endpoint until asset handling confirmed**. No arbitrary remote URL uploads without SSRF protection.
+**Media:** `POST /admin/shop-items/upload` accepts one multipart field `file` (PNG/JPEG/GIF/WebP, up to 1.5 MB) for Shop and Banner assets. The result is an internal `url` for the normalized WebP. Existing internal legacy upload URLs still resolve.
 
 ## 8. Filtering / pagination contract
 
